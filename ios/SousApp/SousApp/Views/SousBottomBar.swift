@@ -59,6 +59,7 @@ struct SousBottomBar: View {
                                     isPressed: talkPressed)
                 }
                 .buttonStyle(HapticOnPressStyle(isPressed: $talkPressed))
+                .accessibilityIdentifier("talkToSousButton")
 
                 if voiceEnabled {
                     // White at 25% on the shared burgundy. Not a token: it is one of the

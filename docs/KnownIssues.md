@@ -94,6 +94,28 @@ No UI test coverage exists for this. After any refactor of `ChatSheetView`, manu
 
 ---
 
+## RESET RECIPE / RESTORE ORIGINAL RECIPE hidden behind the Talk to Sous bar (regressed twice)
+
+- **Area:** `ios/SousApp/SousApp/WindowButtonHost.swift` (`BottomZoneView` height report) → `ContentView.bottomZoneHeight` → `RecipeCanvasView` `.contentMargins(.bottom, …)`
+- **Type:** Recurring visual bug — check manually after touching the bottom bar or the canvas's safe-area handling
+- **Flagged:** 2026-06-09, fixed again 2026-11-10
+
+At the bottom-most scroll position the last button (or the lower half of it) sat under the bar. Root cause the second time: the canvas ignores the bottom safe area and the bar's background paints under the home indicator, but `BottomZoneView` measured only the part *above* the indicator, so the list reserved ~34pt too little. Fix: the height-reporting `GeometryReader` is now `.ignoresSafeArea(edges: .bottom)`, so it reports the bar's full painted footprint. Do not "fix" this by adding padding to the Reset row — that hides the cause and breaks on devices with a different inset.
+
+**Guarded by** `SousAppUITests/BottomBarClearanceUITests` — launches `-sous-fixture canvas`, scrolls to the end, and asserts RESET RECIPE and RESTORE ORIGINAL RECIPE end above the top of the Talk to Sous button (checked: it fails with the fix removed, by 21pt). Run it with `xcodebuild test -scheme SousApp -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:SousAppUITests/BottomBarClearanceUITests`. It relies on three accessibility identifiers (`resetRecipeButton`, `restoreOriginalRecipeButton`, `talkToSousButton`) — keep them if those views are rebuilt. For a by-eye check: scroll to the bottom, let it settle (the first frame after a fling is mid-bounce), and look in light and dark.
+
+---
+
+## AppStoreProxyRoutingTests.testRecipeCreationRecordsUsageForByokToo is flaky
+
+- **Area:** `ios/SousApp/SousAppTests/AppStoreProxyRoutingTests.swift`
+- **Type:** Flaky test
+- **Flagged:** 2026-11-10
+
+Failed once (`"0" is not equal to "1"` — the BYOK usage count) in a serial run of the unit suite plus the UI test, then passed in isolation twice and in an earlier full run. The change being landed was view-only and does not touch recipe creation or usage recording, so this is the same async-timing sensitivity as the `drainMain()` family above rather than a new fault. If it starts failing reliably, that is a real regression and not this.
+
+---
+
 ## OpenAIClient: json_schema response format not wired
 
 - **Area:** `ios/SousApp/SousApp/Networking/OpenAIClient.swift:76`

@@ -18,8 +18,9 @@ struct ContentView: View {
     @State private var scrollToStepId: UUID? = nil
     /// stepId whose step row should be highlighted in terracotta. Cleared on any interaction.
     @State private var highlightedStepId: UUID? = nil
-    /// Measured height of BottomZoneView. Applied as .safeAreaInset to RecipeCanvasView
-    /// so scroll content is never hidden behind the bar.
+    /// Measured footprint of BottomZoneView, including the strip under the home indicator.
+    /// RecipeCanvasView turns it into a bottom scroll margin so content is never hidden
+    /// behind the bar.
     @State private var bottomZoneHeight: CGFloat = 0
     @State private var navBarVisible: Bool = false
     /// True while the user is editing the recipe title inline.

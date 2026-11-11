@@ -496,6 +496,7 @@ struct RecipeCanvasView: View {
                 }
                 .buttonStyle(.plain)
                 .contentShape(Rectangle())
+                .accessibilityIdentifier("resetRecipeButton")
                 .padding(.horizontal, 20)
                 .padding(.top, 32)
                 .padding(.bottom, 8)
@@ -515,6 +516,7 @@ struct RecipeCanvasView: View {
                     }
                     .buttonStyle(PressReportingStyle(isPressed: $restorePressed))
                     .contentShape(Rectangle())
+                    .accessibilityIdentifier("restoreOriginalRecipeButton")
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
                     .listRowInsets(EdgeInsets())

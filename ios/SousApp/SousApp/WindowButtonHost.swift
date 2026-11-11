@@ -43,8 +43,11 @@ struct KeyboardPrewarmField: UIViewRepresentable {
 /// The Talk to Sous button is always the last item in the VStack, so its screen position
 /// is determined by the bottom of the overlay — it never moves regardless of banner count.
 ///
-/// ContentView measures this view's height via onHeightChange and applies a matching
-/// .safeAreaInset to RecipeCanvasView so scroll content is never hidden behind the bar.
+/// ContentView measures this view's footprint via onHeightChange and hands it to
+/// RecipeCanvasView, which reserves that much scroll space (`.contentMargins`) so the
+/// last rows are never hidden behind the bar. The footprint is everything the bar
+/// *paints* — it includes the strip under the home indicator, not just the part above
+/// it. Measuring only the part above is what hid the Reset buttons by ~34pt (2026-11-10).
 ///
 /// The bar is a two-way handle, and the two directions go to different places.
 /// **Up** is ThumbDrop (a root-level ThumbDropOverlay on the window, covering the
@@ -95,12 +98,19 @@ struct BottomZoneView: View {
                 .allowsHitTesting(false)
         }
         .background(Color.sousBackground.ignoresSafeArea(edges: .bottom))
-        // Report height to ContentView for the matching safeAreaInset on RecipeCanvasView.
-        .background(GeometryReader { geo in
-            Color.clear
-                .onAppear { onHeightChange(geo.size.height) }
-                .onChange(of: geo.size.height) { _, h in onHeightChange(h) }
-        })
+        // Report the bar's full footprint to ContentView, which sizes the canvas's bottom
+        // scroll margin from it. The canvas ignores the bottom safe area and this bar's
+        // background paints under the home indicator, so the measurement has to extend
+        // into that strip too — a plain GeometryReader stops at the safe-area edge and
+        // under-reports by the indicator's height (~34pt on Face ID iPhones).
+        .background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { onHeightChange(geo.size.height) }
+                    .onChange(of: geo.size.height) { _, h in onHeightChange(h) }
+            }
+            .ignoresSafeArea(edges: .bottom)
+        )
         // Root-level ThumbDrop zone for the bottom bar. Only the upward direction
         // now: swipe up and chat comes up from the bottom, which is where chat
         // lives. Downward is the window shade's — pull the bar down and the shade
