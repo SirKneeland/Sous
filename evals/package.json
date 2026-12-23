@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "eval": "tsx run.ts"
+    "eval": "tsx run.ts",
+    "eval:quality": "tsx quality/run.ts",
+    "eval:compare": "tsx quality/compare.ts",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "braintrust": "^0.0.178",

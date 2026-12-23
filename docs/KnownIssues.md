@@ -180,6 +180,51 @@ which is why that case fails on both the current and the pre-change prompt. The 
 place work mirrored only its own additions rather than resyncing the whole prompt, to
 avoid moving many cases at once. A deliberate resync pass is worth scheduling.
 
+**Update 2026-12-23:** the voice cases and the recipe quality suite now read their prompts from
+the Swift source, so they cannot drift. The canvas, import, unit conversion and exploration
+prompts in `evals/run.ts` are still hand-copied, and the canvas and import copies are still stale.
+
+---
+
+## Recipe generation sometimes returns no recipe
+
+- **Area:** generation prompt in `OpenAILLMOrchestrator.swift`, `ios/SousApp/SousApp/AppStore.swift`
+- **Type:** Bug (seen in evals on `gpt-5.4-mini`, not yet reproduced in the app)
+- **Flagged:** 2026-12-23
+
+In the first recipe quality baseline, 6 of 15 committed requests returned no recipe:
+
+- In five, the model merged the first two lines (`chat` and `meta`) into one JSON object, then
+  stopped with no ingredients or steps: turkey chili, carbonara, rib roast, celiac stir-fry,
+  nut-free pesto. In the last two it was also asking permission to adapt the dish.
+- In one (15-minute dinner), the whole reply was `{"type":"chat","text":"{"}`.
+
+A sixth merged reply (beef bourguignon) went on to finish. The app does not check that a streamed
+recipe has ingredients or steps, so the user would probably see either a titled but empty recipe
+or a chat message with no recipe. If it opens an empty recipe, `finalizeStreamedRecipe` also counts
+it as a new recipe.
+
+All 15 requests were single messages with no earlier chat. The three generation cases in the
+behavior suite, which do have earlier chat, all produced a recipe. The rate in real use is unknown.
+
+One generated recipe also had a malformed ingredient line (`{"type":"ing-3","text":"1/4 cup milk"}`),
+which the app silently drops. The steps then use an ingredient that is not on the list.
+
+---
+
+## Streamed recipes lose ingredient group headers and sub-step nesting
+
+- **Area:** `ios/SousApp/SousApp/Streaming/StreamedRecipeLine.swift`, `ios/SousApp/SousApp/AppStore.swift`
+- **Type:** Bug (found by reading the code, not yet reproduced on a device)
+- **Flagged:** 2026-12-23
+
+Two mismatches between the generation prompt and the app's parser:
+
+1. The prompt tells the model to emit `ingredient_group`. The parser only accepts
+   `ingredientGroup`, so group headers such as "For the sauce" are dropped.
+2. The prompt tells the model to use short ids such as `step-1`. The app only links a sub-step
+   to its parent when the id is a UUID, so sub-steps appear as ordinary top-level steps.
+
 ---
 
 ## Import diagnostic export captures OCR text but not the source photo

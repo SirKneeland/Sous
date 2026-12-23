@@ -29,7 +29,7 @@ Active development. Currently working toward TestFlight alpha (Milestone 19).
 
 ## Evals
 
-The `/evals` directory contains a live LLM eval suite that tests model behavior against the real system prompts.
+The `/evals` directory contains two live LLM eval suites: one tests whether Sous follows its behavior rules, the other tests whether its recipes are good. See `evals/README.md` for how scoring works.
 
 **Setup:**
 ```
@@ -40,12 +40,14 @@ cp .env.example .env
 
 **Run:**
 ```
-cd evals && npm run eval
+cd evals && npm run eval            # behavior
+cd evals && npm run eval:quality    # recipe quality
+cd evals && npm run eval:compare -- <modelA> <modelB>   # blind side-by-side
 ```
 
-**View results:** Braintrust dashboard, project "sous"
+**View results:** Braintrust dashboard, projects "sous" and "sous-recipe-quality"
 
-Evals test LLM behavior against the real system prompts — things like: does the model correctly refuse to patch a done step, does it respect dietary preferences, does it route ambiguous requests correctly. They run via Braintrust and are written as JSON cases in `/evals/cases/core-behaviors.json`.
+The behavior suite covers things like: does the model correctly refuse to patch a done step, does it respect dietary preferences, does it route ambiguous requests correctly. They run via Braintrust and are written as JSON cases in `/evals/cases/core-behaviors.json`.
 
 ## Local development
 

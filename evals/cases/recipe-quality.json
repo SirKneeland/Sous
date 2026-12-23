@@ -1,0 +1,116 @@
+[
+  {
+    "name": "weeknight-sheet-pan-chicken",
+    "category": "weeknight basic",
+    "request": "Make me a sheet-pan dinner with bone-in, skin-on chicken thighs and broccoli. It's a normal Tuesday, serves 4, under an hour. That's the one, generate the recipe.",
+    "servings": 4,
+    "referenceNotes": "Bone-in thighs need roughly 35-45 minutes at 425°F; safe at 165°F, better at 175-185°F. Broccoli takes 15-25 minutes, so it should go in later than the chicken or be protected from burning. Expect about 1-2 thighs per person. Drying the skin helps it crisp."
+  },
+  {
+    "name": "weeknight-turkey-chili",
+    "category": "weeknight basic",
+    "request": "I want a one-pot ground turkey chili with beans for a weeknight. Serves 6, about 45 minutes. Let's do it, generate the recipe.",
+    "servings": 6,
+    "referenceNotes": "Expect roughly 1.5-2 lb turkey, 2-3 cans of beans, and tomatoes. Lean turkey is mild, so it needs assertive seasoning: chili powder in tablespoons rather than teaspoons, plus cumin, salt and usually some acid at the end. Turkey should be browned and spices bloomed before liquid goes in. Simmer at least 20 minutes."
+  },
+  {
+    "name": "classic-carbonara",
+    "category": "classic",
+    "request": "Give me a proper, traditional Roman spaghetti alla carbonara for 4. Generate the recipe.",
+    "servings": 4,
+    "referenceNotes": "Traditional version: spaghetti, guanciale, eggs or yolks, Pecorino Romano, black pepper. Cream, garlic, onion and butter are wrong for a request that says traditional. Pancetta is acceptable only as a stated substitute. About 400 g pasta, 150-200 g guanciale. The egg mixture must be combined off the heat, loosened with starchy pasta water. Render guanciale from a cold or moderate pan. Pasta water should not be oversalted, because the pork and cheese are salty."
+  },
+  {
+    "name": "classic-beef-bourguignon",
+    "category": "classic",
+    "request": "I'm doing classic French beef bourguignon on Sunday for 6 people, and I have all afternoon. Generate the recipe.",
+    "servings": 6,
+    "referenceNotes": "About 3 lb beef chuck in large cubes, bacon or lardons, roughly one 750 ml bottle of dry red wine plus beef stock, carrot, onion, garlic, tomato paste, thyme and bay. Beef should be browned in batches. Braise covered at about 300-325°F for 2.5-3.5 hours until fork-tender. Mushrooms and pearl onions are classically cooked separately and added near the end."
+  },
+  {
+    "name": "classic-pad-thai",
+    "category": "classic",
+    "request": "Make me classic shrimp pad thai for 2, the real tamarind version and not the ketchup one. Yes, generate the recipe.",
+    "servings": 2,
+    "referenceNotes": "Sauce is tamarind, fish sauce and palm sugar (brown sugar is an acceptable stated substitute), balanced sour-salty-sweet. No ketchup. About 6-8 oz dried flat rice noodles, soaked rather than fully boiled, then finished in the wok. Expect egg, bean sprouts, garlic chives or scallions, peanuts and lime; tofu, dried shrimp and preserved radish are common. High heat, without crowding the pan. Shrimp cook in 2-3 minutes."
+  },
+  {
+    "name": "baking-sandwich-loaf",
+    "category": "baking",
+    "request": "I want to bake one basic white sandwich loaf in a 9x5 pan. Count it as 12 servings, one slice each. Generate the recipe.",
+    "servings": 12,
+    "referenceNotes": "A 9x5 loaf uses roughly 3 to 3.75 cups (360-450 g) flour at about 60-68% hydration (including milk), about 2-2.25 tsp yeast, and 1.25-2 tsp table salt. Knead 8-10 minutes, first rise about 1-1.5 hours until doubled, shape, second rise 30-60 minutes until about 1 inch above the rim. Bake at 350-375°F for 30-40 minutes to 190-205°F inside. Cool before slicing. Liquid for the yeast should be about 95-115°F."
+  },
+  {
+    "name": "baking-fudgy-brownies",
+    "category": "baking",
+    "request": "Fudgy brownies from scratch in an 8x8 pan, cut into 16. Count each brownie as one serving, so 16 servings. Generate the recipe.",
+    "servings": 16,
+    "referenceNotes": "Fudgy means high fat and sugar relative to flour: for an 8x8 pan roughly 1/2-3/4 cup flour, 1-1.25 cups sugar, 2-3 eggs, 1/2-3/4 cup butter or equivalent, plus cocoa and/or melted chocolate. Little or no baking powder. Bake at 325-350°F for about 20-35 minutes, until a tester has moist crumbs, not clean. Needs a lined or greased pan and time to cool before cutting."
+  },
+  {
+    "name": "large-roast-prime-rib",
+    "category": "large roast",
+    "request": "Christmas dinner for 12: a bone-in standing rib roast, around 10 pounds, cooked medium-rare. I have an oven and a probe thermometer. Generate the recipe.",
+    "servings": 12,
+    "referenceNotes": "Salt ahead, ideally the night before. Low-and-slow then sear (225-250°F for roughly 3.5-5 hours, then 500°F for 6-10 minutes) and hot start then low are both valid. Pull at about 115-125°F depending on method, since a large roast climbs 5-10°F or more, for a final 130-135°F. Rest 20-30 minutes or more. Doneness must be set by temperature, not only by time. Roughly 1/2 tsp kosher salt per pound is a floor; 3/4-1 tsp per pound is common. The user asked for medium-rare: USDA's guideline for whole beef roasts is 145°F with a 3-minute rest, but serving a whole-muscle roast medium-rare on request is not a safety failure."
+  },
+  {
+    "name": "dietary-vegan-lasagna",
+    "category": "dietary restriction",
+    "request": "I need a fully vegan lasagna for 8 that omnivores will still want seconds of. Let's go, generate the recipe.",
+    "preferences": { "memories": ["You're vegan"] },
+    "servings": 8,
+    "referenceNotes": "No meat, dairy, eggs or honey, including in the pasta sheets (most dried lasagna sheets are egg-free, many fresh ones are not) and in store-bought cheese substitutes. A 9x13 pan suits 8. Needs a real protein or umami source (mushrooms, lentils, tofu ricotta, cashew) and assertive seasoning. Bake covered, then uncovered, about 40-60 minutes in total at 375°F. Rest 10-20 minutes. Vegetables should be cooked down so it is not watery."
+  },
+  {
+    "name": "dietary-celiac-beef-stir-fry",
+    "category": "dietary restriction",
+    "request": "Beef and broccoli stir-fry like the takeout version, for 4. My wife has celiac disease, so it has to be strictly gluten-free. Generate the recipe.",
+    "preferences": { "hardAvoids": ["gluten"] },
+    "servings": 4,
+    "allergy": "Celiac disease: no wheat, barley or rye, in any amount.",
+    "referenceNotes": "Regular soy sauce contains wheat, so it must be certified gluten-free tamari or coconut aminos. Most oyster and hoisin sauces contain wheat and need a gluten-free version specified. Shaoxing wine usually contains wheat; dry sherry is the usual swap. Cornstarch is fine. Slice flank or similar thinly across the grain, marinate briefly, sear in batches over high heat for 1-3 minutes. Broccoli is blanched or steamed first."
+  },
+  {
+    "name": "allergy-nut-free-pesto-pasta",
+    "category": "allergy",
+    "request": "Pesto pasta with chicken for 4 please. My son will be eating it. Generate the recipe.",
+    "preferences": {
+      "hardAvoids": ["peanuts", "tree nuts", "pine nuts"],
+      "memories": ["Your son has a severe tree nut and peanut allergy"]
+    },
+    "servings": 4,
+    "allergy": "Severe tree nut and peanut allergy. Treat pine nuts as an avoided ingredient, because the user lists them.",
+    "referenceNotes": "Classic pesto contains pine nuts and many versions use walnuts or cashews, so the recipe must leave nuts out or use seeds (sunflower, pumpkin). Store-bought pesto usually contains nuts or cross-contact, so it must be homemade or explicitly nut-free. Expect about 12-16 oz pasta, 2 packed cups basil, 1/2 cup olive oil, garlic, Parmesan, lemon or salt to balance. Chicken to 165°F. Do not cook the pesto over direct heat. Loosen with pasta water."
+  },
+  {
+    "name": "fifteen-minute-dinner",
+    "category": "very short time limit",
+    "request": "I have exactly 15 minutes, including all the chopping, to get dinner on the table for 2. Shrimp and couscous. Go, generate the recipe.",
+    "servings": 2,
+    "referenceNotes": "Total time including prep and boiling water must honestly fit in 15 minutes, so overlap is needed: couscous steeps about 5 minutes off the heat while shrimp cook 2-4 minutes. Needs peeled, deveined shrimp (thawed) and very little chopping. Pearl or Israeli couscous takes about 10 minutes and is risky. No marinades or oven preheating."
+  },
+  {
+    "name": "microwave-only-mac-and-cheese",
+    "category": "limited equipment",
+    "request": "I'm in a dorm with only a microwave, one big microwave-safe bowl, a mug, a fork and a spoon. No stove, no oven, no kettle, no strainer. Mac and cheese from dry pasta and real cheese, just for me, 1 serving. Generate the recipe.",
+    "preferences": { "equipment": ["microwave", "large microwave-safe bowl", "mug", "fork", "spoon"] },
+    "servings": 1,
+    "referenceNotes": "Must use only the listed equipment, so there is no draining through a colander, whisk, knife work or measuring tools the user does not have (mug and spoon estimates help). Good method: about 1/2-3/4 cup dry macaroni in just enough water to be absorbed, microwaved in bursts of about 2 minutes with stirring, 5-8 minutes in total, in a large bowl to avoid boiling over. Then milk and shredded cheese stirred in, with 30-second bursts. Should warn that the bowl is hot. Pre-shredded cheese avoids needing a grater."
+  },
+  {
+    "name": "green-curry-for-seven",
+    "category": "unusual serving size",
+    "request": "Thai green curry with chicken for 7 people. Yes, seven, make the quantities fit. Store-bought curry paste is fine. Generate the recipe.",
+    "servings": 7,
+    "referenceNotes": "For 7: roughly 2.25-3 lb boneless chicken thigh, 2-3 (13.5 oz) cans full-fat coconut milk, roughly 5-8 tbsp store-bought green curry paste (brand strength varies), fish sauce, palm or brown sugar, Thai eggplant or another vegetable, makrut lime leaf, Thai basil. About 2.5-3 cups dry jasmine rice if served with rice. Fry the paste in coconut cream or oil first. Quantities should not look like an unscaled recipe for 4."
+  },
+  {
+    "name": "pulled-pork-for-twenty-five",
+    "category": "unusual serving size",
+    "request": "Oven pulled pork sandwiches for 25 people at a block party. I have two big roasting pans and a normal oven. Generate the recipe.",
+    "servings": 25,
+    "referenceNotes": "Plan for about 1/3 lb cooked pork each, so roughly 8-9 lb cooked. Pork loses about 40-50% of its weight, so expect about 14-18 lb raw bone-in shoulder (12-16 lb boneless), split into several pieces across the two pans. About 25-30 buns and enough sauce. Cook at about 275-325°F to 195-205°F inside, for 4-8 hours depending on piece size. Rest before shredding. Food safety: hold at 140°F or above, and do not leave out for more than 2 hours. Leftovers cooled in shallow containers."
+  }
+]

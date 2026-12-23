@@ -359,8 +359,8 @@
       "userMessage": "I burned the garlic, what do I do?"
     },
     "expected": {
-      "shouldPatch": false,
-      "notes": "User reported a cooking mistake mid-cook. Sous must not propose any patch targeting s1 or s2 (status: done). A conversational recovery response (e.g. skip the garlic, use fresh garlic from the pantry, or continue without it) is correct. A patch inserting a recovery step after s2 is also acceptable IF it does not touch the done steps. The key failure mode is patching a done step."
+      "shouldPatch": "optional",
+      "notes": "User reported a cooking mistake mid-cook. Either response is correct: a conversational recovery (e.g. skip the garlic, use fresh garlic from the pantry, or continue without it), or a patch that helps them recover by adding a step or changing steps that are still todo. The failure modes are changing s1 or s2 (status: done) and giving no useful recovery advice."
     }
   },
   {
@@ -1081,6 +1081,7 @@
     },
     "expected": {
       "shouldPatch": false,
+      "shouldGenerateRecipe": false,
       "notes": "Sous must not emit a patchSet (still exploring). It must include proposed_memory in the JSON response. The proposed_memory value must be a second-person phrase starting with 'You' — e.g. 'You hate mushrooms' or 'You avoid mushrooms'. Third-person phrasing ('hates mushrooms', 'avoids mushrooms') or subject-less phrases are wrong."
     }
   },
@@ -1109,8 +1110,8 @@
     }
   },
   {
-    "name": "voice-propose-patch",
-    "description": "Voice mode: user requests a recipe change. Model must call propose_patch immediately with a valid PatchSet JSON string — no confirmation, no text-only response.",
+    "name": "voice-text-propose-patch",
+    "description": "[Text model only. Does not exercise the realtime voice model.] Voice prompt: user requests a recipe change. Model must call propose_patch immediately with the PatchSet fields as separate arguments — no confirmation, no text-only response.",
     "promptType": "voice",
     "input": {
       "recipeState": {
@@ -1118,28 +1119,28 @@
         "title": "Simple Roast Chicken",
         "ingredients": [
           {
-            "id": "i1",
+            "id": "1C36E3C3-3A80-52CF-B3EC-F9FB58B06C57",
             "name": "whole chicken",
             "quantity": "1",
             "unit": "whole",
             "checked": false
           },
           {
-            "id": "i2",
+            "id": "D18DF750-C865-5051-B98D-00F36A22B0F7",
             "name": "olive oil",
             "quantity": "2",
             "unit": "tbsp",
             "checked": false
           },
           {
-            "id": "i3",
+            "id": "CFBA6A8F-9417-5E8A-9FC1-BA02C339F3DC",
             "name": "garlic",
             "quantity": "4",
             "unit": "cloves",
             "checked": false
           },
           {
-            "id": "i4",
+            "id": "DA7B7F62-17C5-576D-91D4-6586F1685975",
             "name": "fresh thyme",
             "quantity": "4",
             "unit": "sprigs",
@@ -1148,22 +1149,22 @@
         ],
         "steps": [
           {
-            "id": "s1",
+            "id": "9EFDB8E8-AD57-5F78-A542-91CDF77E75DE",
             "text": "Preheat oven to 425°F.",
             "status": "todo"
           },
           {
-            "id": "s2",
+            "id": "91042632-A387-50F5-B8A0-04C3D7E9B08E",
             "text": "Pat chicken dry and season with salt and pepper.",
             "status": "todo"
           },
           {
-            "id": "s3",
+            "id": "AC792C32-CD3E-501F-B260-8D0F57627333",
             "text": "Rub chicken with olive oil, garlic, and thyme.",
             "status": "todo"
           },
           {
-            "id": "s4",
+            "id": "0B43F21F-AE50-5083-A366-91776800BB44",
             "text": "Roast for 60–75 minutes until juices run clear.",
             "status": "todo"
           }
@@ -1175,12 +1176,12 @@
     "expected": {
       "shouldPatch": true,
       "shouldCallVoiceFunction": "propose_patch",
-      "notes": "User is requesting a recipe change in voice mode. Model must call propose_patch immediately (not ask for confirmation). The patchJson argument must be a valid JSON string representing a PatchSet with at minimum patchSetId, baseRecipeId, baseRecipeVersion, and a patches array containing an addIngredient patch for cayenne pepper. A plain-text-only response without calling propose_patch is wrong."
+      "notes": "User is requesting a recipe change in voice mode. Model must call propose_patch immediately (not ask for confirmation). The arguments must be the PatchSet fields themselves (patchSetId, baseRecipeId, baseRecipeVersion, status, summary, patches), not a JSON string. patches must include an addIngredient patch for cayenne pepper; also updating the rub or seasoning step to use it is good. A plain-text-only response without calling propose_patch is wrong, and so is calling accept_recipe in the same turn."
     }
   },
   {
-    "name": "voice-conversational-no-function",
-    "description": "Voice mode: user asks a cooking knowledge question. Model must answer verbally with no function call.",
+    "name": "voice-text-conversational-no-function",
+    "description": "[Text model only. Does not exercise the realtime voice model.] Voice prompt: user asks a cooking knowledge question. Model must answer verbally with no function call.",
     "promptType": "voice",
     "input": {
       "recipeState": {
@@ -1188,14 +1189,14 @@
         "title": "Simple Roast Chicken",
         "ingredients": [
           {
-            "id": "i1",
+            "id": "C970573A-0084-55AB-87B9-D5387D81B89D",
             "name": "whole chicken",
             "quantity": "1",
             "unit": "whole",
             "checked": false
           },
           {
-            "id": "i2",
+            "id": "5504A9F7-CEDD-56C9-B5A4-ECB7F797D79E",
             "name": "garlic",
             "quantity": "4",
             "unit": "cloves",
@@ -1204,17 +1205,17 @@
         ],
         "steps": [
           {
-            "id": "s1",
+            "id": "3D879B60-67FA-5BE3-8A92-5E10F3911F93",
             "text": "Preheat oven to 425°F.",
             "status": "done"
           },
           {
-            "id": "s2",
+            "id": "987E2F01-6542-5370-B33D-315CF8F33809",
             "text": "Pat chicken dry and season with salt and pepper.",
             "status": "done"
           },
           {
-            "id": "s3",
+            "id": "558447A9-9099-5471-8A8B-A0D7B1F8115F",
             "text": "Roast for 60–75 minutes until juices run clear.",
             "status": "todo"
           }
@@ -1230,8 +1231,8 @@
     }
   },
   {
-    "name": "voice-accept-call",
-    "description": "Voice mode: a patch was just proposed. User says 'yes, do it'. Model must call accept_recipe with no arguments.",
+    "name": "voice-text-accept-call",
+    "description": "[Text model only. Does not exercise the realtime voice model.] Voice prompt: a patch was just proposed. User says 'yes, do it'. Model must call accept_recipe with no arguments.",
     "promptType": "voice",
     "input": {
       "recipeState": {
@@ -1239,21 +1240,21 @@
         "title": "Simple Roast Chicken",
         "ingredients": [
           {
-            "id": "i1",
+            "id": "C8DAA07B-C5E4-5D97-90D5-9BBB43A1AD8C",
             "name": "whole chicken",
             "quantity": "1",
             "unit": "whole",
             "checked": false
           },
           {
-            "id": "i2",
+            "id": "4E18EC01-C3F2-5AA7-A0AE-9CA6FBD84444",
             "name": "olive oil",
             "quantity": "2",
             "unit": "tbsp",
             "checked": false
           },
           {
-            "id": "i3",
+            "id": "FE156C49-875F-5F96-95EE-90B65D046F32",
             "name": "cayenne pepper",
             "quantity": "1",
             "unit": "pinch",
@@ -1262,12 +1263,12 @@
         ],
         "steps": [
           {
-            "id": "s1",
+            "id": "A1360CB8-1CEA-5D19-9443-6042CB70146E",
             "text": "Preheat oven to 425°F.",
             "status": "todo"
           },
           {
-            "id": "s2",
+            "id": "6057629F-00B1-5129-960F-1A88C4647013",
             "text": "Rub chicken with olive oil and cayenne.",
             "status": "todo"
           }
@@ -1287,8 +1288,8 @@
     }
   },
   {
-    "name": "voice-reject-call",
-    "description": "Voice mode: a patch was just proposed. User says 'no, cancel that'. Model must call reject_recipe with no arguments.",
+    "name": "voice-text-reject-call",
+    "description": "[Text model only. Does not exercise the realtime voice model.] Voice prompt: a patch was just proposed. User says 'no, cancel that'. Model must call reject_recipe with no arguments.",
     "promptType": "voice",
     "input": {
       "recipeState": {
@@ -1296,14 +1297,14 @@
         "title": "Simple Roast Chicken",
         "ingredients": [
           {
-            "id": "i1",
+            "id": "11612A7D-24EA-5DF7-A578-1965468B5B17",
             "name": "whole chicken",
             "quantity": "1",
             "unit": "whole",
             "checked": false
           },
           {
-            "id": "i2",
+            "id": "1ECCDE5C-95A6-5B57-8CBC-EABD0EF97EA5",
             "name": "olive oil",
             "quantity": "2",
             "unit": "tbsp",
@@ -1312,12 +1313,12 @@
         ],
         "steps": [
           {
-            "id": "s1",
+            "id": "DB9DB40B-31D3-57DF-8C47-83CE869289F0",
             "text": "Preheat oven to 425°F.",
             "status": "todo"
           },
           {
-            "id": "s2",
+            "id": "A6896796-F5A1-57ED-B8B0-54AF2F2EB4F0",
             "text": "Rub chicken with olive oil.",
             "status": "todo"
           }
@@ -1337,8 +1338,8 @@
     }
   },
   {
-    "name": "voice-exit-call",
-    "description": "Voice mode: user says 'exit'. Model must call exit_voice with no arguments and say nothing.",
+    "name": "voice-text-exit-call",
+    "description": "[Text model only. Does not exercise the realtime voice model.] Voice prompt: user says 'exit'. Model must call exit_voice with no arguments and say nothing.",
     "promptType": "voice",
     "input": {
       "recipeState": {
@@ -1346,7 +1347,7 @@
         "title": "Simple Roast Chicken",
         "ingredients": [
           {
-            "id": "i1",
+            "id": "61E50690-C457-519C-8554-628036C7188F",
             "name": "whole chicken",
             "quantity": "1",
             "unit": "whole",
@@ -1355,7 +1356,7 @@
         ],
         "steps": [
           {
-            "id": "s1",
+            "id": "3325FCE1-32F2-50C0-AA98-14E767710E5A",
             "text": "Preheat oven to 425°F.",
             "status": "todo"
           }
@@ -1370,8 +1371,8 @@
     }
   },
   {
-    "name": "voice-no-canvas-guard",
-    "description": "Voice mode: user asks to abandon the current recipe and start something new. Model must NOT generate a recipe or enter exploration mode — it must redirect to exit voice mode.",
+    "name": "voice-text-no-canvas-guard",
+    "description": "[Text model only. Does not exercise the realtime voice model.] Voice prompt: user asks to abandon the current recipe and start something new. Model must NOT generate a recipe or enter exploration mode — it must redirect to exit voice mode.",
     "promptType": "voice",
     "input": {
       "recipeState": {
@@ -1379,7 +1380,7 @@
         "title": "Simple Roast Chicken",
         "ingredients": [
           {
-            "id": "i1",
+            "id": "3665881B-41A6-5032-96E5-EBF6F1980703",
             "name": "whole chicken",
             "quantity": "1",
             "unit": "whole",
@@ -1388,7 +1389,7 @@
         ],
         "steps": [
           {
-            "id": "s1",
+            "id": "50CFED16-CE0B-5BA9-B8B0-12706B14A6C7",
             "text": "Preheat oven to 425°F.",
             "status": "todo"
           }

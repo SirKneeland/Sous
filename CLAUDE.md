@@ -245,7 +245,7 @@ entitlement, never computed locally:
 
 ## Evals
 
-The Sous repo has a live LLM eval suite at `/evals`. Claude Code must treat evals as a first-class responsibility alongside unit tests.
+The Sous repo has two live LLM eval suites at `/evals`: behavior (`npm run eval`) and recipe quality (`npm run eval:quality`). `evals/README.md` explains the scoring. Claude Code must treat evals as a first-class responsibility alongside unit tests.
 
 **When to write new eval cases:**
 - Any time a new LLM behavior rule is added or changed in the system prompts (in OpenAILLMOrchestrator.swift)
@@ -257,15 +257,21 @@ The Sous repo has a live LLM eval suite at `/evals`. Claude Code must treat eval
 - Add it to `/evals/cases/core-behaviors.json`
 - Each case needs: name, description, promptType, recipeState, chatHistory, userMessage, and expected (with notes and shouldPatch)
 - Use realistic but minimal recipe state
-- - Set shouldPatch carefully: true if the response must contain a non-null 
-  patchSet, false if it must not. The schemaScorer uses this to validate JSON 
-  structure deterministically on every case.
+- Set shouldPatch carefully: true if the response must contain a non-null
+  patchSet, false if it must not, "optional" if either is correct. The schemaScorer
+  uses this to validate JSON structure deterministically on every case.
+- Set shouldGenerateRecipe on every no_canvas case. It is checked in code.
+- Patches that touch a completed step are caught in code on every case with a done step.
+- Name voice cases `voice-text-*`. They test the text model, never the realtime voice model.
 - Announce the new case to the user: "I added eval case `[name]`: [one sentence description of what it tests]"
 
 **How to run evals:**
 - `cd evals && npm run eval`
 - Braintrust API key and OpenAI API key must be present in `/evals/.env`
 - Run evals after any system prompt change, before marking a task complete
+- Also run `npm run eval:quality` when a change could affect generated recipes: the no-canvas prompt, or the text model
+- Run `npm test` in `/evals` after changing eval code (free, no keys needed)
+- Never change the recipe quality judge as a side effect: it makes old scores incomparable
 - Report the summary scores to the user (copy the SUMMARY block from terminal output)
 - If any previously-passing case regresses, flag it explicitly before proceeding
 

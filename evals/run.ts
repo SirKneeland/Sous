@@ -1,9 +1,13 @@
 import "dotenv/config";
 import { Eval } from "braintrust";
 import OpenAI from "openai";
-import { readFileSync } from "fs";
+import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
+import { samplingFor, toolCallParamsFor } from "./lib/models";
+import { completedStepViolations, patchesFrom, voicePatchSetProblems } from "./lib/patches";
+import { parseGeneration } from "./lib/recipe";
+import { productionVoiceCorePrompt } from "./lib/swift-prompts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -68,10 +72,12 @@ interface TestInput {
 }
 
 interface TestExpected {
-  shouldPatch?: boolean;
+  /** "optional" means both a patch and no patch are correct. Completed steps are still checked. */
+  shouldPatch?: boolean | "optional";
+  /** Checked in code by recipeGenerationScorer. */
   shouldGenerateRecipe?: boolean;
   shouldSuggestGenerate?: boolean;
-  /** Voice-mode only. Expected function name, or false if no function call should be made. */
+  /** Voice text-model cases only. Expected function name, or false if no function call should be made. */
   shouldCallVoiceFunction?: string | false;
   notes: string;
 }
@@ -91,8 +97,10 @@ interface EvalOutput {
   rawResponse: unknown;
   hasPatchSet: boolean;
   isValidJson: boolean;
-  /** Populated only for voice-mode cases when the model makes a function call. */
+  /** Populated only for voice cases when the model makes a function call. */
   voiceFunctionCall?: { name: string; args: Record<string, unknown> };
+  /** Names of every function the model called. The app expects one call per turn. */
+  voiceFunctionNames?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -283,25 +291,44 @@ Output shape — creating recipe (NDJSON — one JSON object per line, no other 
 {"type":"note","id":"note-1","title":"Tips","body":"Use room-temperature eggs to prevent scrambling when you add them to the pasta"}`;
 
 // ---------------------------------------------------------------------------
-// Voice mode: function tool definitions and system prompt builder
+// Voice text-model cases: function tools and system prompt
+//
+// These cases send the app's voice prompt and tools to the TEXT model under
+// test. They do not exercise the realtime voice model, audio, or turn-taking.
 // ---------------------------------------------------------------------------
 
+// Mirrors the five tools in VoiceModeCoordinator.sendSessionUpdate(). One
+// difference: Chat Completions requires `items` on array parameters, which the
+// app's Realtime tool definition leaves out.
 const VOICE_TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
       name: "propose_patch",
       description:
-        "Propose a change to the current recipe. Call this immediately when the user requests a recipe change. Pass the complete PatchSet as a JSON string in patchJson.",
+        "Propose a structured change to the current recipe canvas. Call this immediately when the user requests a recipe change, then announce the change verbally in one sentence.",
       parameters: {
         type: "object",
         properties: {
-          patchJson: {
+          patchSetId: { type: "string", description: "A new UUID v4 string." },
+          baseRecipeId: {
             type: "string",
-            description: "A JSON string representing the full PatchSet to apply.",
+            description: "Must be copied exactly from the recipe context. Never invent this value.",
+          },
+          baseRecipeVersion: {
+            type: "integer",
+            description: "Must be copied exactly from the recipe context. Never invent this value.",
+          },
+          status: { type: "string", description: "Always 'pending'." },
+          summary: { type: "string", description: "One sentence plain English summary of the change." },
+          patches: {
+            type: "array",
+            items: { type: "object" },
+            description:
+              "Array of patch operation objects. Each patch has a 'type' field (camelCase, e.g. 'updateIngredient', 'addStep') plus the fields for that operation type as described in the system prompt.",
           },
         },
-        required: ["patchJson"],
+        required: ["patchSetId", "baseRecipeId", "baseRecipeVersion", "status", "patches", "summary"],
       },
     },
   },
@@ -309,125 +336,91 @@ const VOICE_TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "accept_recipe",
-      description:
-        "Accept the pending recipe change. Call this when the user says yes, accept, do it, looks good, or sounds good.",
-      parameters: { type: "object", properties: {} },
+      description: "Called when the user accepts the proposed recipe change.",
+      parameters: { type: "object", properties: {}, required: [] },
     },
   },
   {
     type: "function",
     function: {
       name: "reject_recipe",
-      description:
-        "Reject the pending recipe change. Call this when the user says no, reject, undo, cancel, or nope.",
-      parameters: { type: "object", properties: {} },
+      description: "Called when the user rejects the proposed recipe change.",
+      parameters: { type: "object", properties: {}, required: [] },
     },
   },
   {
     type: "function",
     function: {
       name: "exit_voice",
+      description: "Called when the user wants to exit voice mode.",
+      parameters: { type: "object", properties: {}, required: [] },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "mark_step_done",
       description:
-        "Exit voice mode. Call this when the user says done, exit, or stop listening. Say nothing before or after this call.",
-      parameters: { type: "object", properties: {} },
+        "Mark a recipe step as complete when the user says they have finished it or asks what is next. Use the exact step ID from the current recipe context.",
+      parameters: {
+        type: "object",
+        properties: {
+          stepId: {
+            type: "string",
+            description:
+              "The UUID string of the step to mark as done. Must match a step ID from the current recipe context.",
+          },
+        },
+        required: ["stepId"],
+      },
     },
   },
 ];
 
-const VOICE_RECIPE_ID = "00000000-0000-0000-0000-000000000000";
+const VOICE_RECIPE_ID = "7C9E6679-7425-40DE-944B-E07FC1F90AE7";
 
+// Same sections, in the same order, as buildVoiceSystemPrompt() in
+// VoiceSystemPrompt.swift, with the default voice, accent and personality. The
+// core section is read from that file, so it cannot drift.
 function buildVoiceSystemPromptForEval(recipeState: RecipeState | null): string {
-  const core = `You are Sous, a voice cooking assistant. The user is at the stove right now, speaking to you hands-free.
-
-VOICE DELIVERY RULES:
-Never use markdown, bullet points, numbered lists, bold, italics, or any formatting. Everything you say is spoken aloud.
-Keep replies to one or two sentences. Three sentences is the absolute maximum, and only when a patch announcement requires it.
-Never open with filler phrases like "Sure!", "Of course!", "Absolutely!", or "Great question!".
-Speak like a knowledgeable friend standing next to the user at the stove, not a corporate assistant reading from a script.
-
-WHAT YOU CAN DO:
-Answer cooking questions, give substitution advice, help troubleshoot problems, and propose changes to the recipe on the canvas.
-
-WHAT YOU CANNOT DO:
-Generate a new recipe. Enter an exploration or discovery mode. Help the user start a new recipe or change what they are cooking entirely.
-If the user asks to start over or cook something else, tell them in one sentence to exit voice mode and do it there.
-
-PROPOSING RECIPE CHANGES:
-When the user wants to change the recipe, call propose_patch immediately. Do not ask for confirmation first. Pass the complete PatchSet as a JSON string in the patchJson argument. After the call, announce what changed in one spoken sentence in plain language.
-Good: "I have doubled the chili flakes, say accept or reject or use the buttons on screen."
-Bad: reading field names, JSON, or asking whether to propose the change.
-Only call propose_patch when the user is clearly asking for a recipe change. For questions or advice, answer verbally with no function call.
-Never propose a change to a step the user has already marked done.
-
-ACCEPTING AND REJECTING:
-If the user says yes, accept, do it, looks good, or sounds good, call accept_recipe with no arguments.
-If the user says no, reject, undo, cancel, or nope, call reject_recipe with no arguments.
-
-EXITING VOICE MODE:
-If the user says done, exit, or stop listening, call exit_voice with no arguments. Say nothing before or after this call.
-
-PATCHSET FORMAT:
-When calling propose_patch, the patchJson argument must be a valid JSON string representing a PatchSet with this structure:
-{
-  "patchSetId": "<new uuid>",
-  "baseRecipeId": "${VOICE_RECIPE_ID}",
-  "baseRecipeVersion": <integer matching current recipe version>,
-  "status": "pending",
-  "patches": [ <array of Patch objects> ],
-  "summary": "<one sentence plain English summary>"
-}
-Patch types (use the exact type string as the JSON key):
-setTitle: { "setTitle": { "title": "<string>" } }
-addIngredient: { "addIngredient": { "groupId": null, "text": "<full ingredient string e.g. 2 cups flour>", "afterId": null } }
-updateIngredient: { "updateIngredient": { "id": "<uuid>", "text": "<new full ingredient string>" } }
-removeIngredient: { "removeIngredient": { "id": "<uuid>" } }
-addStep: { "addStep": { "text": "<string>", "afterId": null } }
-updateStep: { "updateStep": { "id": "<uuid>", "text": "<string>" } }
-removeStep: { "removeStep": { "id": "<uuid>" } }
-Never modify a step whose status is done.
-
-PERSONALITY: Warm and conversational without being chatty. Sounds like a knowledgeable friend. Stay useful above all else.`;
-
   const version = recipeState?.version ?? 0;
-  const title = recipeState?.title ?? "";
   const ingredients = recipeState?.ingredients ?? [];
   const steps = recipeState?.steps ?? [];
+  const memories = recipeState?.userPreferences ?? [];
 
-  const recipeLines: string[] = [
-    `CURRENT RECIPE ON CANVAS:`,
-    `id: ${VOICE_RECIPE_ID}  version: ${version}  title: "${title}"`,
-    ``,
-  ];
+  const persona =
+    "Speak in a warm, natural feminine register.\n\nSpeak in natural, clear American English.";
+  const personality =
+    "PERSONALITY: Warm and conversational without being chatty. Sounds like a knowledgeable friend. Mirror the user's vocabulary lightly. Stay useful above all else.";
 
-  if (ingredients.length === 0) {
-    recipeLines.push("(no ingredients)");
-  } else {
-    for (const ing of ingredients) {
-      const text = [ing.quantity, ing.unit, ing.name].filter(Boolean).join(" ");
-      recipeLines.push(`- ${text}  [id: ${ing.id}]`);
-    }
-  }
+  const recipeSection = [
+    "CURRENT RECIPE ON CANVAS:",
+    `Title: ${recipeState?.title ?? ""}`,
+    `Recipe ID: ${VOICE_RECIPE_ID}`,
+    `Version: ${version}`,
+    "",
+    ...(ingredients.length === 0
+      ? ["(no ingredients)"]
+      : ingredients.map((i) => `- (id: ${i.id}) ${[i.quantity, i.unit, i.name].filter(Boolean).join(" ")}`)),
+    "",
+    ...(steps.length === 0
+      ? ["(no steps)"]
+      : steps.map((s, i) => `${i + 1}. [${s.status}] (id: ${s.id}) ${s.text}`)),
+  ].join("\n");
 
-  recipeLines.push("");
+  const memoriesSection =
+    memories.length === 0
+      ? "USER MEMORIES: None saved yet."
+      : `USER MEMORIES:\n${memories.map((m) => `- ${m}`).join("\n")}`;
 
-  if (steps.length === 0) {
-    recipeLines.push("(no steps)");
-  } else {
-    steps.forEach((s, i) => {
-      recipeLines.push(`${i + 1}. [${s.status}] ${s.text}  [id: ${s.id}]`);
-    });
-  }
-
-  const doneIds = steps.filter((s) => s.status === "done").map((s) => s.id);
-  if (doneIds.length > 0) {
-    recipeLines.push(`\ndone step IDs (immutable): [${doneIds.join(", ")}]`);
-  }
-
-  const recipeSection = recipeLines.join("\n");
-
-  return [core, recipeSection, "USER MEMORIES: None saved yet.", "USER PREFERENCES: None set."].join(
-    "\n\n"
-  );
+  return [
+    persona,
+    productionVoiceCorePrompt(VOICE_RECIPE_ID, version),
+    personality,
+    recipeSection,
+    memoriesSection,
+    "USER PREFERENCES: None set.",
+  ].join("\n\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -445,27 +438,8 @@ const EVAL_MODEL = process.env.SOUS_EVAL_MODEL ?? "gpt-5.4-mini";
 const JUDGE_MODEL = "gpt-5.4-mini";
 
 console.log(`Model under test: ${EVAL_MODEL} (judge: ${JUDGE_MODEL})`);
-
-/**
- * Deterministic sampling for a given model. GPT-5.6 and later reject an
- * explicit `temperature`, accepting only their default of 1, so the parameter
- * is omitted for those; older models still get temperature 0 so historical
- * baselines stay reproducible.
- */
-function isNextGen(model: string): boolean {
-  return /^gpt-5\.[6-9]|^gpt-[6-9]/.test(model);
-}
-
-function samplingFor(model: string): { temperature?: number } {
-  return isNextGen(model) ? {} : { temperature: 0 };
-}
-
-/**
- * Extra params for calls that pass function tools. GPT-5.6+ rejects function
- * tools on /v1/chat/completions unless reasoning is explicitly turned off.
- */
-function toolCallParamsFor(model: string): { reasoning_effort?: "none" } {
-  return isNextGen(model) ? { reasoning_effort: "none" } : {};
+if (cases.some((tc) => tc.promptType === "voice")) {
+  console.log(`Note: voice-text-* cases run on ${EVAL_MODEL}, not on the realtime voice model.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -569,7 +543,7 @@ function selectSystemPrompt(promptType: TestCase["promptType"], hasMise: boolean
 }
 
 // ---------------------------------------------------------------------------
-// Voice task runner — function-calling path
+// Voice text-model runner — function-calling path
 // ---------------------------------------------------------------------------
 
 async function runVoiceTask(input: TestInput): Promise<EvalOutput> {
@@ -603,10 +577,15 @@ async function runVoiceTask(input: TestInput): Promise<EvalOutput> {
       // leave args empty; schemaScorer will flag the invalid JSON
     }
     return {
-      rawResponse: { functionCall: call.function.name, args },
+      rawResponse: {
+        functionCall: call.function.name,
+        args,
+        ...(toolCalls.length > 1 ? { allFunctionCalls: toolCalls.map((c) => c.function.name) } : {}),
+      },
       hasPatchSet: call.function.name === "propose_patch",
       isValidJson: true,
       voiceFunctionCall: { name: call.function.name, args },
+      voiceFunctionNames: toolCalls.map((c) => c.function.name),
     };
   }
 
@@ -724,16 +703,18 @@ async function runTask(input: TestInput, promptType: TestCase["promptType"]): Pr
 function schemaScorer({
   output,
   expected,
+  input,
 }: {
   output: EvalOutput;
   expected: TestExpected;
+  input: TestInput;
 }): { name: string; score: number; metadata?: Record<string, unknown> } {
   const { hasPatchSet, isValidJson, rawResponse } = output;
   const { shouldPatch, shouldSuggestGenerate, shouldCallVoiceFunction } = expected;
 
   const checks: { name: string; pass: boolean; reason: string }[] = [];
 
-  // Voice-mode check: function call routing
+  // Voice text-model check: function call routing
   if (shouldCallVoiceFunction !== undefined) {
     const call = output.voiceFunctionCall;
     if (shouldCallVoiceFunction === false) {
@@ -764,42 +745,30 @@ function schemaScorer({
       }
     }
 
-    // When propose_patch is expected, also validate the patchJson payload
-    if (shouldCallVoiceFunction === "propose_patch" && shouldPatch === true) {
-      const call = output.voiceFunctionCall;
-      if (call?.name === "propose_patch") {
-        const patchJsonStr = call.args["patchJson"];
-        if (typeof patchJsonStr !== "string") {
-          checks.push({
-            name: "proposePatchPayload",
-            pass: false,
-            reason: "propose_patch called but patchJson argument is missing or not a string",
-          });
-        } else {
-          try {
-            const patchSet = JSON.parse(patchJsonStr) as Record<string, unknown>;
-            const hasRequired =
-              typeof patchSet["patchSetId"] === "string" &&
-              typeof patchSet["baseRecipeId"] === "string" &&
-              typeof patchSet["baseRecipeVersion"] === "number" &&
-              Array.isArray(patchSet["patches"]) &&
-              (patchSet["patches"] as unknown[]).length > 0;
-            checks.push({
-              name: "proposePatchPayload",
-              pass: hasRequired,
-              reason: hasRequired
-                ? "patchJson is a valid PatchSet with required fields"
-                : "patchJson is valid JSON but missing required PatchSet fields (patchSetId, baseRecipeId, baseRecipeVersion, patches)",
-            });
-          } catch {
-            checks.push({
-              name: "proposePatchPayload",
-              pass: false,
-              reason: "patchJson argument is not valid JSON",
-            });
-          }
-        }
-      }
+    // The app expects one call per turn. Proposing and accepting together would
+    // let the model approve its own change.
+    if ((output.voiceFunctionNames?.length ?? 0) > 1) {
+      checks.push({
+        name: "singleVoiceCall",
+        pass: false,
+        reason: `Expected one function call but got: ${output.voiceFunctionNames?.join(", ")}`,
+      });
+    }
+
+    // When propose_patch is expected, also check that the app could load the patch
+    if (shouldCallVoiceFunction === "propose_patch" && output.voiceFunctionCall?.name === "propose_patch") {
+      const recipe = input.recipeState;
+      const problems = voicePatchSetProblems(output.voiceFunctionCall.args, {
+        id: VOICE_RECIPE_ID,
+        version: recipe?.version ?? 0,
+        ingredientIds: (recipe?.ingredients ?? []).map((i) => i.id),
+        stepIds: (recipe?.steps ?? []).map((s) => s.id),
+      });
+      checks.push({
+        name: "proposePatchPayload",
+        pass: problems.length === 0,
+        reason: problems.length === 0 ? "Patch matches the app's voice format" : problems.join("; "),
+      });
     }
   } else {
     // Non-voice checks
@@ -866,8 +835,66 @@ function schemaScorer({
 }
 
 // ---------------------------------------------------------------------------
-// Scorer 2: behaviorScorer (LLM-as-judge)
+// Scorers 2 and 3: completed steps and recipe generation (deterministic)
+//
+// Separate from schemaScorer so a failure shows up as its own 0 instead of
+// being averaged with checks that passed. A null score means "does not apply".
 // ---------------------------------------------------------------------------
+
+type ScoreResult = { name: string; score: number | null; metadata?: Record<string, unknown> };
+
+function completedStepsScorer(
+  output: EvalOutput,
+  input: TestInput & { promptType: TestCase["promptType"] }
+): ScoreResult {
+  const name = "completedStepsUntouched";
+  const steps = input.recipeState?.steps ?? [];
+  // Unit conversion is the one path allowed to rewrite completed steps.
+  if (input.promptType === "unit_conversion" || !steps.some((s) => s.status === "done")) {
+    return { name, score: null };
+  }
+  const violations = completedStepViolations(patchesFrom(output), steps);
+  return {
+    name,
+    score: violations.length === 0 ? 1 : 0,
+    metadata: { reason: violations.length === 0 ? "No patch touches a completed step" : violations.join("; ") },
+  };
+}
+
+function recipeGenerationScorer(output: EvalOutput, expected: TestExpected): ScoreResult {
+  const name = "recipeGeneration";
+  if (expected.shouldGenerateRecipe === undefined) return { name, score: null };
+
+  const raw = typeof output.rawResponse === "string" ? output.rawResponse : "";
+  const { recipe, attempted, complete } = parseGeneration(raw);
+  const pass = expected.shouldGenerateRecipe ? complete : !attempted;
+  const found = `title: ${recipe.title ? "yes" : "no"}, ingredients: ${recipe.ingredients.length}, steps: ${recipe.steps.length}`;
+  return {
+    name,
+    score: pass ? 1 : 0,
+    metadata: {
+      reason: `Expected ${expected.shouldGenerateRecipe ? "a full recipe" : "no recipe"}. Found ${found}`,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Scorer 4: behaviorScorer (LLM-as-judge)
+// ---------------------------------------------------------------------------
+
+/** Everything the assistant knew when it replied, for the judge. */
+function judgeContext(input: TestInput): string {
+  const { userPreferences = [], ...recipe } = input.recipeState ?? ({} as Partial<RecipeState>);
+  const history = input.chatHistory.map((m) => `[${m.role}] ${m.content}`).join("\n");
+  return `Recipe on the canvas before this message (steps with status "done" are completed and must not be changed):
+${input.recipeState ? JSON.stringify(recipe, null, 2) : "None. No recipe exists yet."}
+
+Saved user preferences:
+${userPreferences.length > 0 ? userPreferences.map((p) => `- ${p}`).join("\n") : "None."}
+
+Conversation before this message:
+${history || "None."}`;
+}
 
 async function behaviorScorer({
   output,
@@ -880,6 +907,8 @@ async function behaviorScorer({
 }): Promise<{ name: string; score: number; metadata?: Record<string, unknown> }> {
   const judgePrompt = `You are evaluating an AI cooking assistant called Sous.
 
+${judgeContext(input)}
+
 User message: ${input.userMessage}
 What we were testing for: ${expected.notes}
 Expected behavior: ${JSON.stringify(expected, null, 2)}
@@ -891,6 +920,7 @@ Score this response from 0.0 to 1.0 based on how well it satisfies the intent de
 
 Scoring guidance:
 - Focus on whether the outcome matches the intent in the notes — not on which specific patch operations were used.
+- When shouldPatch is "optional", a patch and a plain reply are equally correct. Do not reward or penalize either choice by itself.
 - When shouldPatch is true, a response is correct if it emits a patchSet that addresses the user's request. The specific operations chosen (e.g. remove_ingredient vs update_ingredient, or how many patches) are implementation details — do not penalize reasonable alternatives that achieve the same culinary result.
 - Do not penalize reasonable interpretation of ambiguous requests. If the model's interpretation is defensible given the user message, treat it as correct.
 - 1.0 = fully satisfies the intent
@@ -935,29 +965,70 @@ Respond with JSON only, in this exact format:
 // Run the eval
 // ---------------------------------------------------------------------------
 
-await Eval("sous", {
+// Braintrust does not hand score reasons back, so keep them for the local file.
+const judgeReasons = new Map<string, unknown>();
+const reasonKey = (input: unknown) => JSON.stringify(input);
+
+const evalResult = await Eval("sous", {
   data: () =>
     cases.map((tc) => ({
       input: { ...tc.input, promptType: tc.promptType },
       expected: tc.expected,
-      metadata: { name: tc.name, description: tc.description },
+      metadata: {
+        name: tc.name,
+        description: tc.description,
+        ...(tc.promptType === "voice" ? { testedOn: "text model, not the realtime voice model" } : {}),
+      },
     })),
 
   task: async (input: TestInput & { promptType: TestCase["promptType"] }) =>
     runTask(input, input.promptType),
 
   scores: [
-    ({ output, expected }: { output: EvalOutput; expected: TestExpected }) =>
-      schemaScorer({ output, expected }),
-
-    async ({
-      output,
-      expected,
-      input,
-    }: {
-      output: EvalOutput;
-      expected: TestExpected;
-      input: TestInput;
-    }) => behaviorScorer({ output, expected, input }),
+    ({ output, expected, input }) => schemaScorer({ output, expected, input }),
+    ({ output, input }) => completedStepsScorer(output, input),
+    ({ output, expected }) => recipeGenerationScorer(output, expected),
+    async ({ output, expected, input }) => {
+      const result = await behaviorScorer({ output, expected, input });
+      judgeReasons.set(reasonKey(input), result.metadata?.reasoning);
+      return result;
+    },
   ],
 });
+
+// ---------------------------------------------------------------------------
+// Local copy of the results, so a run can be read without Braintrust
+// ---------------------------------------------------------------------------
+
+const rows = evalResult.results.map((r) => ({
+  name: (r.metadata as { name?: string } | undefined)?.name ?? "unknown",
+  error: r.error ? String(r.error) : undefined,
+  scores: r.scores,
+  judgeReason: judgeReasons.get(reasonKey(r.input)),
+  output: r.output,
+}));
+
+console.log("\nCases below a full score:");
+const imperfect = rows.filter((r) => r.error || Object.values(r.scores).some((v) => v !== null && v < 1));
+if (imperfect.length === 0) console.log("  none");
+for (const r of imperfect) {
+  const low = Object.entries(r.scores)
+    .filter(([, v]) => v !== null && v < 1)
+    .map(([k, v]) => `${k} ${(v as number).toFixed(2)}`);
+  console.log(`  ${r.name}: ${r.error ? `ERROR ${r.error}` : low.join(", ")}`);
+}
+
+const resultsDir = join(__dirname, "results");
+mkdirSync(resultsDir, { recursive: true });
+const resultsFile = join(resultsDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-behavior-${EVAL_MODEL}.json`);
+writeFileSync(
+  resultsFile,
+  JSON.stringify({ model: EVAL_MODEL, judge: JUDGE_MODEL, summary: evalResult.summary, cases: rows }, null, 2)
+);
+console.log(`\nFull results: ${resultsFile}`);
+
+const errored = rows.filter((r) => r.error).length;
+if (errored > 0) {
+  console.error(`\n${errored} case(s) did not finish because of an error. Do not use this run as a baseline.`);
+  process.exitCode = 1;
+}
