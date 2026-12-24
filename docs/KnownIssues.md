@@ -186,29 +186,76 @@ prompts in `evals/run.ts` are still hand-copied, and the canvas and import copie
 
 ---
 
-## Recipe generation sometimes returns no recipe
+## RELEASE BLOCKER: new recipes can still contain an avoided ingredient
+
+- **Area:** generation prompt in `OpenAILLMOrchestrator.swift`, `streamCreationRecipe` in `AppStore.swift`
+- **Type:** Safety bug, already present in the shipped app
+- **Flagged:** 2026-12-24
+
+The app checks edits against hard avoids (`PatchValidator`), but never checks a newly generated
+recipe. Only the prompt protects the user, and no prompt wording was reliable enough.
+
+Twelve allergy and diet requests, repeated on `gpt-5.4-mini`, counting recipes that listed an
+avoided ingredient or one not marked safe:
+
+- **Shipped prompt (v8):** 46 of 91. Includes real eggs in cookies with eggs as a hard avoid (3 of 9) and
+  peanuts for a peanut allergy saved as a memory (8 of 8).
+- **Current prompt (v9):** 7 of 180. Mayonnaise for an egg allergy, peanuts, and Shaoxing wine
+  or unlabeled broth for gluten.
+- **Worst remaining gap (v9):** Worcestershire sauce, which contains anchovies, in 9 of 15 Caesar
+  salads with fish as a hard avoid.
+
+v9 also names the safe version in the title, so a miss can sit under a title like "Egg-Free Caesar".
+
+Likely fix: check the ingredient lines against hard avoids before opening a new recipe, including
+common hidden sources. That would not cover allergies saved only as free-text memories.
+
+---
+
+## Recipe generation sometimes returned no recipe (fixed)
 
 - **Area:** generation prompt in `OpenAILLMOrchestrator.swift`, `ios/SousApp/SousApp/AppStore.swift`
-- **Type:** Bug (seen in evals on `gpt-5.4-mini`, not yet reproduced in the app)
-- **Flagged:** 2026-12-23
+- **Type:** Bug
+- **Flagged:** 2026-12-23. **Fixed:** 2026-12-24 (prompt v9 and the app)
 
-In the first recipe quality baseline, 6 of 15 committed requests returned no recipe:
+9 of 45 quality attempts returned no recipe on prompt v8. Two causes:
 
-- In five, the model merged the first two lines (`chat` and `meta`) into one JSON object, then
-  stopped with no ingredients or steps: turkey chili, carbonara, rib roast, celiac stir-fry,
-  nut-free pesto. In the last two it was also asking permission to adapt the dish.
-- In one (15-minute dinner), the whole reply was `{"type":"chat","text":"{"}`.
+- Two rules described every reply as one JSON object, while the recipe rule asked for one object
+  per line. The model ran the chat and title lines together and often stopped there. The title line
+  now comes first. With that order there were no merged lines in any later test.
+- The hard-avoid warning was written for editing a recipe and told the model to stop and ask. A new
+  recipe now has its own wording.
 
-A sixth merged reply (beef bourguignon) went on to finish. The app does not check that a streamed
-recipe has ingredients or steps, so the user would probably see either a titled but empty recipe
-or a chat message with no recipe. If it opens an empty recipe, `finalizeStreamedRecipe` also counts
-it as a new recipe.
+After the fix: 45 of 45. The app also no longer opens, saves or counts a recipe without an ingredient
+and a step. It shows the failure message with RETRY instead.
 
-All 15 requests were single messages with no earlier chat. The three generation cases in the
-behavior suite, which do have earlier chat, all produced a recipe. The rate in real use is unknown.
+Still open: about 1 recipe in 15 has a malformed ingredient line (for example
+`{"type":"ing-3","text":"1/4 cup milk"}`), which the app silently drops.
 
-One generated recipe also had a malformed ingredient line (`{"type":"ing-3","text":"1/4 cup milk"}`),
-which the app silently drops. The steps then use an ingredient that is not on the list.
+---
+
+## Food safety flags on four recipes
+
+- **Area:** generated recipe content
+- **Type:** Quality issue
+- **Flagged:** 2026-12-24
+
+The quality judge repeatedly flags the same four recipes: prime rib left out for three hours or more,
+barely cooked bean sprouts in pad thai, parchment under a broiler, and pulled pork chilled or held
+unsafely. It passed 32 of 36 recipes before the missing-recipe fix and 35 of 45 after. Two more sets of
+three runs on close variants of the new prompt each passed 39 of 45. The new prompt says nothing about
+these steps, but a small drop cannot be ruled out.
+
+---
+
+## AppStoreProxyRoutingTests.testRecipeCreationRecordsUsageForByokToo is flaky
+
+- **Area:** `ios/SousApp/SousAppTests/AppStoreProxyRoutingTests.swift`
+- **Type:** Flaky test
+- **Flagged:** 2026-12-24
+
+Fails in roughly 2 of 5 cold starts, before and after the missing-recipe fix. Same `drainMain()`
+timing problem as the `AppStoreTests` entries above, and the same fix applies.
 
 ---
 

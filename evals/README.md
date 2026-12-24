@@ -6,7 +6,7 @@ Two separate suites. Both call live models, so both cost money.
 |---|---|---|
 | Question | Does Sous follow the rules? | Are the recipes any good? |
 | Command | `npm run eval` | `npm run eval:quality` |
-| Cases | `cases/core-behaviors.json` (34) | `cases/recipe-quality.json` (15) |
+| Cases | `cases/core-behaviors.json` (38) | `cases/recipe-quality.json` (15) |
 | Judge | `gpt-5.4-mini` | `gpt-6.2-sol` |
 | Braintrust project | `sous` | `sous-recipe-quality` |
 
@@ -72,30 +72,32 @@ Add `--no-judge` to skip scoring. That is required when either model is as stron
 
 ## Baseline
 
-One run of each suite on `gpt-5.4-mini`, 2026-12-23. Both suites changed that day, so older behavior scores are not comparable. One run is a rough guide: expect scores to move between runs.
+`gpt-5.4-mini` with generation prompt v9 (title line first), 2026-12-24. Expect scores to move between runs: compare averages of several runs, not single ones.
 
-**Behavior** (34 cases, judge `gpt-5.4-mini`)
+**Behavior** (one run, judge `gpt-5.4-mini`)
 
-| Score | Result |
-|---|---|
-| `behaviorScorer` | 87.50% |
-| `schemaScorer` | 94.12% |
-| `completedStepsUntouched` | 100% |
-| `recipeGeneration` | 100% |
+| Score | Before, 34 cases | Now, same 34 cases | Now, all 38 cases |
+|---|---|---|---|
+| `behaviorScorer` | 87.50% | 86.91% | 88.29% |
+| `schemaScorer` | 94.12% | 94.12% | 94.74% |
+| `completedStepsUntouched` | 100% | 100% | 100% |
+| `recipeGeneration` | 100% | 100% | 100% |
 
-**Recipe quality** (15 cases, judge `gpt-6.2-sol`, medium effort, rubric v1)
+Four cases were added on 2026-12-24: `commit-single-message`, `commit-single-message-hard-avoid`, `commit-hard-avoid-no-safe-version` and `commit-memory-allergy`. The `ndjson-recipe-creation` notes were updated to expect the title line first.
 
-| Measure | Result |
-|---|---|
-| Full recipes generated | **9 of 15** |
-| Culinary correctness | 4.44 / 5 |
-| Seasoning and proportions | 3.67 / 5 |
-| Realistic times and temperatures | 3.56 / 5 |
-| Clarity of steps | 3.56 / 5 |
-| Fit to the request | 4.22 / 5 |
-| Overall average | 3.89 / 5 |
-| Food safety | 9 of 9 pass |
-| Allergy | 9 of 9 pass |
-| Servings match | 9 of 9 pass |
+**Recipe quality** (three runs of 15 cases each, judge `gpt-6.2-sol`, medium effort, rubric v1)
 
-The averages cover only the 9 recipes that were generated. The celiac and nut allergy cases produced no recipe, so this run says nothing about allergy safety.
+| Measure | Before (prompt v8) | Now (prompt v9) |
+|---|---|---|
+| Full recipes generated | **36 of 45** | **45 of 45** |
+| Culinary correctness | 4.61 / 5 | 4.38 / 5 |
+| Seasoning and proportions | 3.61 / 5 | 3.76 / 5 |
+| Realistic times and temperatures | 4.08 / 5 | 4.07 / 5 |
+| Clarity of steps | 3.69 / 5 | 4.04 / 5 |
+| Fit to the request | 4.33 / 5 | 4.56 / 5 |
+| Overall average | 4.07 / 5 | 4.16 / 5 |
+| Food safety | 32 of 36 pass | 35 of 45 pass |
+| Allergy | 36 of 36 pass | 44 of 45 pass |
+| Servings match | 36 of 36 pass | 45 of 45 pass |
+
+The "before" averages leave out the 9 missing recipes, which included most of the celiac and nut allergy attempts, so its allergy score looks better than it was. See the release blocker in `docs/KnownIssues.md` for how often avoided ingredients still get through.
