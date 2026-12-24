@@ -141,11 +141,13 @@
 - Then the memory is saved automatically
 - And the toast dismisses
 
-### US-20: Memory Timeout Paused
+### US-20: Memory Timeout Stopped by Edit
 - Given a memory toast is visible with a timeout in progress
-- When the user taps anywhere on the toast
-- Then the timeout pauses
-- And the user can take their time deciding
+- When the user taps Edit
+- Then the timeout stops
+- And the user can take their time editing
+- When the user taps the toast itself instead
+- Then Memories opens and the timeout keeps running
 
 ### US-21: Memory Edited via Toast
 - Given a memory toast is visible
