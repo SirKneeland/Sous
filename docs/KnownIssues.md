@@ -80,6 +80,8 @@ This transition was left in place during unit-conversion work to avoid touching 
 
 Two `// TODO: Prompt 5` comments mark hardcoded stubs: `userPrefs` is always an empty `LLMUserPrefs(hardAvoids: [])` and `nextLLMContext` is always `nil` in the multimodal path. This means user preferences (hard avoids, serving size, etc.) and cross-turn rejection context are silently dropped for photo-based requests. Deferred during multimodal wiring; should be connected at the same time user prefs are plumbed more broadly.
 
+**Update 2026-12-24:** nothing is dropped any more. `AppStore.sendWithMultimodalLLM` rebuilds the request with the real preferences and context before sending. The stubs are only dead code to tidy up.
+
 ---
 
 ## Memory proposal toast z-order vs. scroll-reveal nav bar (regressed twice)
@@ -113,6 +115,8 @@ At the bottom-most scroll position the last button (or the lower half of it) sat
 - **Flagged:** 2026-11-10
 
 Failed once (`"0" is not equal to "1"` — the BYOK usage count) in a serial run of the unit suite plus the UI test, then passed in isolation twice and in an earlier full run. The change being landed was view-only and does not touch recipe creation or usage recording, so this is the same async-timing sensitivity as the `drainMain()` family above rather than a new fault. If it starts failing reliably, that is a real regression and not this.
+
+**Update 2026-12-24:** it fails in roughly 2 of 5 cold starts, before and after the missing-recipe fix.
 
 ---
 
@@ -294,17 +298,6 @@ barely cooked bean sprouts in pad thai, parchment under a broiler, and pulled po
 unsafely. It passed 32 of 36 recipes before the missing-recipe fix and 35 of 45 after. Two more sets of
 three runs on close variants of the new prompt each passed 39 of 45. The new prompt says nothing about
 these steps, but a small drop cannot be ruled out.
-
----
-
-## AppStoreProxyRoutingTests.testRecipeCreationRecordsUsageForByokToo is flaky
-
-- **Area:** `ios/SousApp/SousAppTests/AppStoreProxyRoutingTests.swift`
-- **Type:** Flaky test
-- **Flagged:** 2026-12-24
-
-Fails in roughly 2 of 5 cold starts, before and after the missing-recipe fix. Same `drainMain()`
-timing problem as the `AppStoreTests` entries above, and the same fix applies.
 
 ---
 
