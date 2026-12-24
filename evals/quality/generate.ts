@@ -3,7 +3,11 @@ import { readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { parseGeneration, type ParsedGeneration } from "../lib/recipe";
-import { productionNoCanvasPrompt } from "../lib/swift-prompts";
+import {
+  productionNoCanvasAvoidWarning,
+  productionNoCanvasMemoriesHeader,
+  productionNoCanvasPrompt,
+} from "../lib/swift-prompts";
 
 export interface QualityCase {
   name: string;
@@ -40,9 +44,7 @@ export function buildContext(c: QualityCase): string {
     "personalityMode: normal",
   ];
   if (hardAvoids.length > 0) {
-    lines.push(
-      `⚠️ HARD AVOIDS ACTIVE: ${hardAvoids.join(", ")}. Any patchSet containing these ingredients is invalid and must not be generated. If the user's request requires one of these ingredients, set patchSet: null, name the conflict explicitly in assistant_message, and ask the user how to proceed.`
-    );
+    lines.push(productionNoCanvasAvoidWarning(hardAvoids));
   }
   if (equipment.length > 0) {
     lines.push(
@@ -50,7 +52,7 @@ export function buildContext(c: QualityCase): string {
     );
   }
   if (memories.length > 0) {
-    lines.push(`memories (user context for all sessions):\n${memories.map((m) => `• ${m}`).join("\n")}`);
+    lines.push(`${productionNoCanvasMemoriesHeader()}\n${memories.map((m) => `• ${m}`).join("\n")}`);
   }
   lines.push(
     "preferredUnits: imperial — use US customary units throughout all recipes (cups, tablespoons, teaspoons, ounces, pounds, °F)"

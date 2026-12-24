@@ -60,6 +60,23 @@ export function productionNoCanvasPrompt(): string {
   );
 }
 
+/** The warning the app adds to the recipe context when the user has hard avoids and there is no recipe yet. */
+export function productionNoCanvasAvoidWarning(hardAvoids: string[]): string {
+  const source = readFileSync(ORCHESTRATOR, "utf-8");
+  const found = [...source.matchAll(/lines\.append\("(⚠️ HARD AVOIDS ACTIVE: [^\n]*)"\)\n/g)]
+    .map((m) => m[1])
+    .filter((text) => text.includes("No recipe may contain"));
+  if (found.length !== 1) throw new Error(`Expected one no-canvas hard-avoid warning in Swift, found ${found.length}`);
+  return resolveSwiftLiteral(found[0], { avoidsWarning: hardAvoids.join(", ") });
+}
+
+/** The line that introduces saved memories in the recipe context when there is no recipe yet. */
+export function productionNoCanvasMemoriesHeader(): string {
+  const found = readFileSync(ORCHESTRATOR, "utf-8").match(/: "(memories \(user context for all sessions;[^"]*)"/);
+  if (!found) throw new Error("No-canvas memories header not found in Swift");
+  return resolveSwiftLiteral(found[1]);
+}
+
 /** The core of the production voice prompt, with the recipe id and version filled in. */
 export function productionVoiceCorePrompt(recipeId: string, recipeVersion: number): string {
   return resolveSwiftLiteral(

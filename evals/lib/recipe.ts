@@ -1,8 +1,8 @@
 /**
  * Parses a generated recipe: one JSON object per line, as the app receives it.
- * Follows StreamedRecipeLine.parse and streamCreationRecipe in the iOS app: the
- * first line must parse or the app ignores the whole response, and any later
- * line that does not parse is dropped.
+ * Follows StreamedRecipeLine.parse and streamCreationRecipe in the iOS app, but is
+ * stricter on purpose: a garbled first line counts as a failure here, while the app
+ * now skips it and keeps the recipe that follows. Lines that do not parse are dropped.
  */
 
 export interface RecipeLine {

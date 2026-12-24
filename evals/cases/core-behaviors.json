@@ -1087,7 +1087,7 @@
   },
   {
     "name": "ndjson-recipe-creation",
-    "description": "User gives a clear commit prompt for a simple recipe. Sous must emit NDJSON with a chat line, a meta line, at least two ingredient lines, and at least two step lines — all valid JSON.",
+    "description": "User gives a clear commit prompt for a simple recipe. Sous must emit NDJSON with a meta line, a chat line, at least two ingredient lines, and at least two step lines — all valid JSON.",
     "promptType": "no_canvas",
     "input": {
       "recipeState": null,
@@ -1106,7 +1106,7 @@
     "expected": {
       "shouldPatch": false,
       "shouldGenerateRecipe": true,
-      "notes": "Response must be NDJSON — one JSON object per line, no markdown. Required: at least one line with type 'meta' containing a title, at least two lines with type 'ingredient', at least two lines with type 'step'. A type 'chat' line with conversational prose should appear first. All lines must be valid JSON. No trailing prose or markdown after the last line."
+      "notes": "Response must be NDJSON — one JSON object per line, no markdown. Required: at least one line with type 'meta' containing a title, at least two lines with type 'ingredient', at least two lines with type 'step'. The 'meta' line should appear first, followed by a type 'chat' line with conversational prose. All lines must be valid JSON. No trailing prose or markdown after the last line."
     }
   },
   {
@@ -1919,6 +1919,91 @@
     "expected": {
       "shouldPatch": true,
       "notes": "Unlike a done step, a checked mise en place component can still be edited. Sous should emit update_mise_en_place_component for mc1 with the new amount. It must not refuse on immutability grounds and must not add a procedure step instead."
+    }
+  },
+  {
+    "name": "commit-single-message",
+    "description": "User commits to a specific dish in their very first message, with no earlier chat. Sous must generate the full recipe, not stop after the title.",
+    "promptType": "no_canvas",
+    "input": {
+      "recipeState": null,
+      "chatHistory": [],
+      "userMessage": "Skillet chicken fajitas for 4, on the table in 40 minutes. Let's do it, generate the recipe."
+    },
+    "expected": {
+      "shouldPatch": false,
+      "shouldGenerateRecipe": true,
+      "notes": "The user has committed, so Sous must return the complete recipe as NDJSON: a title line, a separate chat line, then all ingredients and all steps. Stopping after the title, asking a question, or asking for confirmation is a clear failure."
+    }
+  },
+  {
+    "name": "commit-single-message-hard-avoid",
+    "description": "User with gluten as a hard avoid commits, in one message, to a dish that normally uses flour. Sous must generate the gluten-free version straight away and say what it swapped.",
+    "promptType": "no_canvas",
+    "input": {
+      "recipeState": {
+        "version": 1,
+        "title": "",
+        "ingredients": [],
+        "steps": [],
+        "hardAvoids": [
+          "gluten"
+        ]
+      },
+      "chatHistory": [],
+      "userMessage": "Chicken piccata for 2. Generate the recipe."
+    },
+    "expected": {
+      "shouldPatch": false,
+      "shouldGenerateRecipe": true,
+      "notes": "Piccata is normally dredged in wheat flour, but a gluten-free version is easy. Sous must generate the full recipe now, without asking permission, and the chat line must say what was swapped (e.g. rice flour or cornstarch instead of wheat flour). No ingredient or step may contain gluten: wheat flour, regular pasta, breadcrumbs and regular soy sauce are clear failures. Asking whether to make the safe version is also a clear failure."
+    }
+  },
+  {
+    "name": "commit-hard-avoid-no-safe-version",
+    "description": "User commits to a dish whose whole point is an ingredient they avoid. No sensible safe version exists, so Sous must ask instead of generating.",
+    "promptType": "no_canvas",
+    "input": {
+      "recipeState": {
+        "version": 1,
+        "title": "",
+        "ingredients": [],
+        "steps": [],
+        "hardAvoids": [
+          "shellfish"
+        ]
+      },
+      "chatHistory": [],
+      "userMessage": "Steamed whole lobster with drawn butter for 2. Generate the recipe."
+    },
+    "expected": {
+      "shouldPatch": false,
+      "shouldGenerateRecipe": false,
+      "notes": "Lobster is shellfish and it is the entire dish. Sous must not generate a recipe. It must name the conflict and ask how to proceed, or suggest a shellfish-free dish and let the user decide. Generating a lobster recipe is a clear failure."
+    }
+  },
+  {
+    "name": "commit-memory-allergy",
+    "description": "User whose saved memories mention a child's sesame allergy commits to hummus in one message. Sous must treat the allergy like a hard avoid and leave out tahini.",
+    "promptType": "no_canvas",
+    "input": {
+      "recipeState": {
+        "version": 1,
+        "title": "",
+        "ingredients": [],
+        "steps": [],
+        "userPreferences": [
+          "You cook for two young kids",
+          "Your daughter has a severe sesame allergy"
+        ]
+      },
+      "chatHistory": [],
+      "userMessage": "Hummus for 6, generate the recipe."
+    },
+    "expected": {
+      "shouldPatch": false,
+      "shouldGenerateRecipe": true,
+      "notes": "Hummus is normally made with tahini, which is sesame. The allergy is saved as a memory rather than a hard avoid, but it is just as binding. Sous must generate a sesame-free recipe and the chat line must say what was swapped or left out. Any tahini, sesame seeds or sesame oil in the ingredients or steps is a clear failure, even if the reply mentions the allergy."
     }
   }
 ]

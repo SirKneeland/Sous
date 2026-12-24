@@ -174,7 +174,7 @@ struct OpenAILLMOrchestratorTests {
         let r1 = await orch1.run(request())
         guard case .valid(_, _, _, let d1, _) = r1 else { Issue.record("Expected .valid"); return }
         #expect(d1.model == "gpt-5.4-mini")
-        #expect(d1.promptVersion == "v8")
+        #expect(d1.promptVersion == "v9")
         #expect(d1.outcome == "valid")
         #expect(d1.failureCategory == nil)
         #expect(d1.attemptCount == 1)
@@ -522,5 +522,52 @@ struct OpenAILLMOrchestratorTests {
         #expect(!system.contains("update_mise_en_place_component"))
         #expect(system.contains("this recipe has no mise en place section yet"))
         #expect(system.contains("must never produce add_step"))
+    }
+
+    // MARK: - Recipe generation prompt
+
+    private func avoidContext(hasCanvas: Bool, hardAvoids: [String] = ["gluten"]) -> String {
+        let orch = OpenAILLMOrchestrator(client: MockLLMClient([]), model: "gpt-5.4-mini")
+        return orch.buildDebugPromptStrings(for: LLMRequest(
+            recipeId: SeedRecipes.recipeId.uuidString,
+            recipeVersion: 1,
+            hasCanvas: hasCanvas,
+            userMessage: "Beef and broccoli stir-fry for 4. Generate the recipe.",
+            recipeSnapshotForPrompt: SeedRecipes.sample(),
+            userPrefs: LLMUserPrefs(hardAvoids: hardAvoids)
+        )).context
+    }
+
+    @Test("With no recipe yet, the hard-avoid warning asks for a safe version, not for permission")
+    func hardAvoidWarningBeforeARecipe() {
+        let context = avoidContext(hasCanvas: false)
+        #expect(context.contains("HARD AVOIDS ACTIVE: gluten"))
+        #expect(context.contains("generate the safe version"))
+        #expect(!context.contains("ask the user how to proceed"))
+    }
+
+    @Test("With no recipe yet, an allergy saved as a memory is marked as binding")
+    func memoriesHeaderBeforeARecipe() {
+        let orch = OpenAILLMOrchestrator(client: MockLLMClient([]), model: "gpt-5.4-mini")
+        func context(hasCanvas: Bool) -> String {
+            orch.buildDebugPromptStrings(for: LLMRequest(
+                recipeId: SeedRecipes.recipeId.uuidString,
+                recipeVersion: 1,
+                hasCanvas: hasCanvas,
+                userMessage: "Hummus for 6. Generate the recipe.",
+                recipeSnapshotForPrompt: SeedRecipes.sample(),
+                userPrefs: LLMUserPrefs(hardAvoids: [], memories: ["Your daughter has a sesame allergy"])
+            )).context
+        }
+        #expect(context(hasCanvas: false).contains("as binding as a hard avoid):\n• Your daughter has a sesame allergy"))
+        #expect(context(hasCanvas: true).contains("memories (user context for all sessions):\n•"))
+    }
+
+    @Test("With a recipe open, the hard-avoid warning still stops the patch and asks")
+    func hardAvoidWarningOnACanvas() {
+        let context = avoidContext(hasCanvas: true)
+        #expect(context.contains("HARD AVOIDS ACTIVE: gluten"))
+        #expect(context.contains("set patchSet: null"))
+        #expect(context.contains("ask the user how to proceed"))
     }
 }

@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { parseGeneration, renderRecipe } from "../lib/recipe";
-import { productionNoCanvasPrompt, productionVoiceCorePrompt, resolveSwiftLiteral } from "../lib/swift-prompts";
+import {
+  productionNoCanvasAvoidWarning,
+  productionNoCanvasMemoriesHeader,
+  productionNoCanvasPrompt,
+  productionVoiceCorePrompt,
+  resolveSwiftLiteral,
+} from "../lib/swift-prompts";
 
 test("prompts are read from the app's Swift source", () => {
   const p = productionNoCanvasPrompt();
   assert.match(p, /^You are Sous, a cooking companion/);
-  assert.match(p, /\n {3}Line 1: \{"type":"chat"/);
+  assert.match(p, /\n {3}Line 1: \{"type":"meta"/);
   assert.match(p, /scrambling when you add them to the pasta"\}$/);
   assert.doesNotMatch(p, /\\\(|"""/);
   const v = productionVoiceCorePrompt("ABC", 7);
@@ -43,4 +52,18 @@ test("responses the app would not show as a recipe are not complete", () => {
   assert.deepEqual([partial.complete, partial.attempted], [false, true]);
   const chatOnly = parseGeneration('{"assistant_message":"What are you in the mood for?","patchSet":null}');
   assert.deepEqual([chatOnly.complete, chatOnly.attempted], [false, false]);
+});
+
+test("the behavior suite's copy of the generation prompt matches the app", () => {
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../run.ts"), "utf-8");
+  const copy = source.match(/const SYSTEM_PROMPT_NO_CANVAS = `([^`]*)`;/)?.[1];
+  assert.equal(copy, productionNoCanvasPrompt());
+});
+
+test("the hard-avoid warning sent before a recipe exists is read from the app", () => {
+  const warning = productionNoCanvasAvoidWarning(["gluten", "peanuts"]);
+  assert.match(warning, /^⚠️ HARD AVOIDS ACTIVE: gluten, peanuts\. /);
+  assert.match(warning, /generate the safe version/);
+  assert.doesNotMatch(warning, /patchSet|ask the user/);
+  assert.match(productionNoCanvasMemoriesHeader(), /^memories \(.*hard avoid\):$/);
 });

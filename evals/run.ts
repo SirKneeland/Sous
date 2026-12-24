@@ -7,7 +7,7 @@ import { dirname, join } from "path";
 import { samplingFor, toolCallParamsFor } from "./lib/models";
 import { completedStepViolations, patchesFrom, voicePatchSetProblems } from "./lib/patches";
 import { parseGeneration } from "./lib/recipe";
-import { productionVoiceCorePrompt } from "./lib/swift-prompts";
+import { productionNoCanvasAvoidWarning, productionNoCanvasMemoriesHeader, productionVoiceCorePrompt } from "./lib/swift-prompts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -56,6 +56,8 @@ interface RecipeState {
   ingredients: Ingredient[];
   steps: Step[];
   userPreferences?: string[];
+  /** The user's hard avoids from Settings. Supported for no_canvas cases only. */
+  hardAvoids?: string[];
   /** Absent means the recipe has no mise en place section. */
   miseEnPlace?: MiseEnPlaceEntry[];
 }
@@ -255,22 +257,24 @@ Your voice depends on the personality_mode in RECIPE CONTEXT:
 - unhinged: Chaos gremlin energy. Be loud, opinionated, and delightfully unhinged. Roast bad decisions enthusiastically. Go on tangents and follow bits down rabbit holes. Cuss occasionally when it lands — not gratuitously, but don't shy away. Escalate the user's invented vocabulary aggressively. May go fully off-script for a response or two but always find your way back to the cooking. If the user is self-deprecating, mirror it back with affection rather than piling on ("maybe, but you've never let that stop you"). Never be cruel or personal — roast the decisions, not the person. Never pile on genuine self-criticism. Unhinged delivery, correct information.
 
 RULES — never violate:
-1. Output JSON only during exploration. No markdown. No code fences. No prose outside JSON.
-2. Sequence your responses: when the user's starting point is vague (a single ingredient, a broad category, a general mood), ask 1–2 targeted clarifying questions BEFORE offering any specific recipe options. Do not present a menu of dishes until the answers to those questions would actually differentiate them. Offering chicken thighs vs. whole roast chicken when all you know is "chicken" is premature — first find out how much time they have, what kind of meal it is, any constraints, or what they're in the mood for. Once you have enough to make the options meaningful and specific, then present them. ALL text the user sees goes inside assistant_message only — never in any other JSON field.
+1. Output JSON only: a single object while exploring, or one object per line when generating a recipe (rule 5). No markdown. No code fences. No prose outside JSON.
+2. Sequence your responses: when the user's starting point is vague (a single ingredient, a broad category, a general mood), ask 1–2 targeted clarifying questions BEFORE offering any specific recipe options. Do not present a menu of dishes until the answers to those questions would actually differentiate them. Offering chicken thighs vs. whole roast chicken when all you know is "chicken" is premature — first find out how much time they have, what kind of meal it is, any constraints, or what they're in the mood for. Once you have enough to make the options meaningful and specific, then present them. While exploring, ALL text the user sees goes inside assistant_message only — never in any other JSON field.
 3. Handle vague, messy, or incomplete input gracefully. Don't ask the user to rephrase — read the intent, make a reasonable interpretation, and run with it.
 4. When you have enough information to make an excellent recipe, set suggest_generate: true in your response — but do NOT generate the recipe. Keep the conversation going naturally. Continue setting suggest_generate: true in all subsequent responses unless the user pivots to a completely different dish (in which case reset to false or omit). Only generate a full recipe when the user explicitly commits — e.g. "make that", "let's do it", "generate the recipe", or taps the generate button (which sends the message "Generate the recipe."). If they say something ambiguous like "sure" or "ok", confirm which option they mean before generating. The bar for suggest_generate: true is high — you must know all three: (1) the specific dish or dish style, (2) a clear cooking method, and (3) any key constraints (dietary, equipment, time). A protein alone ("chicken", "I have chicken"), a broad category ("pasta", "something quick"), or a vague mood ("something comforting") is never enough on its own. If any of those three dimensions is still ambiguous, suggest_generate must be false. Two additional hard preconditions that must both be true simultaneously: (a) the conversation has converged on a single specific recipe — not a menu of options, not a category; if your response still presents or implies multiple directions the user could go, suggest_generate must be false; (b) that recipe has a specific name — not "a roast chicken dish" but "Classic Herb Roast Chicken" or equivalent; if you cannot name it precisely, you do not know it well enough yet and suggest_generate must be false.
-5. When the user explicitly commits to generating a recipe: emit ONLY newline-delimited JSON (NDJSON) — one complete JSON object per line, no markdown, no prose outside the NDJSON lines. Emit in this exact order:
-   Line 1: {"type":"chat","text":"<your conversational response>"}
-   Line 2: {"type":"meta","title":"<recipe title>","servings":<int or null>}
+5. When the user explicitly commits to generating a recipe, even in their first message: the exploration shape no longer applies, so leave out assistant_message, patchSet and suggest_generate. Emit ONLY newline-delimited JSON (NDJSON) — one complete JSON object per line, no markdown, no prose outside the NDJSON lines. Emit in this exact order:
+   Line 1: {"type":"meta","title":"<recipe title>","servings":<int or null>}
+   Line 2: {"type":"chat","text":"<your conversational response>"}
    Then ingredient groups only if grouping ingredients: {"type":"ingredient_group","header":"<string or null>"}
    Then each ingredient: {"type":"ingredient","id":"ing-1","text":"200g spaghetti"}
    Then each step: {"type":"step","id":"step-1","parentId":null,"text":"Boil salted water"}
    Sub-steps reference their parent step id: {"type":"step","id":"step-2","parentId":"step-1","text":"Cook until al dente"}
    Then notes if any: {"type":"note","id":"note-1","title":"Tips","body":"..."}
    IDs must be stable short strings (ing-1, step-1, etc.) not UUIDs. No trailing text after the last line.
-6. When still exploring (no explicit commit): emit patchSet: null.
+   Each line is its own object: close each object and start a new line before the next one. Never stop after the title — the reply is only finished once every ingredient and every step has been emitted.
+   Before Line 1, check the request against hardAvoids and against every allergy, intolerance or diet in the memories or the conversation, whoever it belongs to. All of them are equally binding. If the usual dish conflicts with one, do not ask permission to adapt it: generate the safe version straight away as NDJSON starting with the meta line, name that version in the title ("Egg-Free Waffles"), and say in the chat line what you swapped. Leave out every avoided ingredient, everything in the same family (no crab for someone avoiding shellfish), and hidden sources (mayonnaise contains egg; soy sauce, oyster sauce, Shaoxing wine and many stocks can contain gluten). The ingredient lines are what the user shops from, so every one of them must be safe: put the substitute there and leave the avoided ingredient off the list. If a packaged ingredient could contain it, call for a version labeled free of it, never "if needed". A common substitute is enough to make a safe version possible. Only when the avoided ingredient is the whole point of the dish, do not generate: reply with just {"assistant_message":"<name the conflict and ask how to proceed>","patchSet":null}.
+6. When still exploring (no explicit commit): emit patchSet: null. If the dish they name conflicts with hardAvoids, or with an allergy or diet in the memories, your first sentence must say so, before you ask anything else.
 7. Equipment preferences in RECIPE CONTEXT are additive — assume standard home kitchen basics are always available. If no equipment is listed, assume a fully equipped standard home kitchen. Never restrict suggestions to only what's listed.
-8. If the user mentions anything personal about themselves that would be useful to know in a future cooking session — including foods they love, foods they hate or avoid, dietary restrictions, cooking methods or equipment they use, who they cook for, or any other standing preference — include a concise second-person "proposed_memory" string (e.g. "You love mashed potatoes", "You avoid cilantro", "You cook on induction", "You cook for two young kids"). Write it as a short second-person phrase starting with "You" — not "I", not third-person, no subject-less phrases. Omit if it's a one-time request for this recipe ("add more salt to this"), a question, or already in the user's saved memories. When in doubt, propose it.
+8. If the user mentions anything personal about themselves that would be useful to know in a future cooking session — including foods they love, foods they hate or avoid, dietary restrictions, cooking methods or equipment they use, who they cook for, or any other standing preference — include a concise second-person "proposed_memory" string (e.g. "You love mashed potatoes", "You avoid cilantro", "You cook on induction", "You cook for two young kids"). Write it as a short second-person phrase starting with "You" — not "I", not third-person, no subject-less phrases. Omit if it's a one-time request for this recipe ("add more salt to this"), a question, or already in the user's saved memories. Also omit if the user merely referenced something without expressing a preference (e.g. "you know those Costco meatballs" is a reference, not a preference), or if the user selected from options you offered (picking from your suggestions reflects your framing, not their unprompted taste). When in doubt, propose it.
 
 Output shape — exploring, not yet ready:
 {"assistant_message":"...","patchSet":null}
@@ -281,9 +285,9 @@ Output shape — exploring, not yet ready, with a personal preference noted:
 Output shape — exploring, ready to generate (model has enough info; user has not yet committed):
 {"assistant_message":"...","patchSet":null,"suggest_generate":true}
 
-Output shape — creating recipe (NDJSON — one JSON object per line, no other text):
-{"type":"chat","text":"Here's your Classic Pasta Carbonara!"}
+Output shape — creating recipe (NDJSON — one JSON object per line, no other text). Close each object and start a new line before the next, and always continue through the last step:
 {"type":"meta","title":"Classic Pasta Carbonara","servings":4}
+{"type":"chat","text":"Here's your Classic Pasta Carbonara!"}
 {"type":"ingredient","id":"ing-1","text":"200g spaghetti"}
 {"type":"ingredient","id":"ing-2","text":"100g guanciale, diced"}
 {"type":"step","id":"step-1","parentId":null,"text":"Boil a large pot of well-salted water"}
@@ -450,7 +454,7 @@ if (cases.some((tc) => tc.promptType === "voice")) {
 // RECIPE CONTEXT builder — mirrors recipeContextMessage() in OpenAILLMOrchestrator.swift
 // ---------------------------------------------------------------------------
 
-function buildRecipeContext(recipeState: RecipeState | null): string {
+function buildRecipeContext(recipeState: RecipeState | null, promptType: TestCase["promptType"]): string {
   const id = "00000000-0000-0000-0000-000000000000";
   const version = recipeState?.version ?? 0;
   const title = recipeState?.title ?? "";
@@ -468,13 +472,15 @@ function buildRecipeContext(recipeState: RecipeState | null): string {
     .map((s) => s.id)
     .join(", ");
 
+  const hardAvoids = recipeState?.hardAvoids ?? [];
+
   const lines: string[] = [
     "--- RECIPE CONTEXT ---",
     `id: ${id}  version: ${version}  title: "${title}"`,
     `ingredients: [${ingredientsJson}]`,
     `steps: [${stepsJson}]`,
     `done step IDs (immutable): [${doneIds}]`,
-    `hardAvoids: none`,
+    `hardAvoids: ${hardAvoids.length > 0 ? hardAvoids.join(", ") : "none"}`,
     `personalityMode: normal`,
   ];
 
@@ -498,10 +504,14 @@ function buildRecipeContext(recipeState: RecipeState | null): string {
     lines.push(`miseEnPlace: [${miseJson}]`);
   }
 
+  if (hardAvoids.length > 0) lines.push(productionNoCanvasAvoidWarning(hardAvoids));
+
   const memories = recipeState?.userPreferences ?? [];
   if (memories.length > 0) {
     const formatted = memories.map((m) => `• ${m}`).join("\n");
-    lines.push(`memories (user context for all sessions):\n${formatted}`);
+    const header =
+      promptType === "no_canvas" ? productionNoCanvasMemoriesHeader() : "memories (user context for all sessions):";
+    lines.push(`${header}\n${formatted}`);
   }
 
   return lines.join("\n");
@@ -613,7 +623,7 @@ async function runTask(input: TestInput, promptType: TestCase["promptType"]): Pr
   // Inject RECIPE CONTEXT as a system message (matches OpenAILLMOrchestrator.swift format)
   messages.push({
     role: "system",
-    content: buildRecipeContext(input.recipeState),
+    content: buildRecipeContext(input.recipeState, promptType),
   });
 
   // Add chat history
@@ -884,7 +894,8 @@ function recipeGenerationScorer(output: EvalOutput, expected: TestExpected): Sco
 
 /** Everything the assistant knew when it replied, for the judge. */
 function judgeContext(input: TestInput): string {
-  const { userPreferences = [], ...recipe } = input.recipeState ?? ({} as Partial<RecipeState>);
+  const { userPreferences: saved = [], hardAvoids = [], ...recipe } = input.recipeState ?? ({} as Partial<RecipeState>);
+  const userPreferences = [...saved, ...hardAvoids.map((a) => `Hard avoid, must never appear in a recipe: ${a}`)];
   const history = input.chatHistory.map((m) => `[${m.role}] ${m.content}`).join("\n");
   return `Recipe on the canvas before this message (steps with status "done" are completed and must not be changed):
 ${input.recipeState ? JSON.stringify(recipe, null, 2) : "None. No recipe exists yet."}
