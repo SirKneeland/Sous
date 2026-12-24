@@ -186,7 +186,7 @@ struct ContentView: View {
                     capSummary = DebugFixture.cappedUsage()
                     billingPresentation = .capReached
                 case .canvas, .review, .explore, .memoryToast, .importLoading, .photoFailed,
-                     .miseEnPlace, .attachPreparing, .attachFailed, .chatRetry, .chatWall:
+                     .miseEnPlace, .attachPreparing, .attachFailed, .chatRetry, .chatWall, .recipeFailed:
                     // importLoading presents itself: applyDebugFixture sets
                     // isShowingImportSheet, which the canvas already observes.
                     break

@@ -155,6 +155,8 @@ final class AppStore: ObservableObject {
 #if DEBUG
     /// Guards `applyDebugFixture` so a re-run `.task` cannot clobber live edits.
     private var hasAppliedDebugFixture = false
+    /// Set only by `-sous-fixture recipeFailed`, so the real send path runs offline.
+    private var debugStreamingClient: (any StreamingLLMClient)?
 #endif
 
     /// Tracks the most recently opened IngredientGroup during streaming recipe creation.
@@ -228,6 +230,9 @@ final class AppStore: ObservableObject {
     /// request against the recipe cap; `recipeId` enables per-recipe abuse accounting.
     /// Internal (not private) so routing can be unit-tested.
     func makeLLMClient(isNewRecipe: Bool, recipeId: String) -> any StreamingLLMClient {
+#if DEBUG
+        if let debugStreamingClient { return debugStreamingClient }
+#endif
         if entitlementProvider?() != .byok,
            let token = sessionProvider.load(), !token.isEmpty {
             return ProxyOpenAIClient(sessionToken: token, isNewRecipe: isNewRecipe, recipeId: recipeId)
@@ -667,7 +672,7 @@ final class AppStore: ObservableObject {
         // fixture that launches already-open never triggers — see docs/KnownIssues.md.
         let canvaslessFixtures: [DebugFixture.Kind] = [
             .explore, .memoryToast, .photoFailed, .attachPreparing, .attachFailed,
-            .chatRetry, .chatWall,
+            .chatRetry, .chatWall, .recipeFailed,
         ]
         hasCanvas = !canvaslessFixtures.contains(fixture)
         canGenerateRecipe = fixture == .explore
@@ -723,6 +728,19 @@ final class AppStore: ObservableObject {
                     )
                 ),
             ]
+        case .recipeFailed:
+            // Runs the real send path against canned replies: the first stops after the
+            // title, and RETRY gets a complete recipe.
+            uiState = .chatOpen(
+                recipe: Recipe(id: UUID(), version: 1, title: "New Recipe"),
+                draftUserText: "",
+                hidden: HiddenContext()
+            )
+            chatTranscript = []
+            // Offline like every fixture: the recipe RETRY makes must not be reported.
+            backend = nil
+            debugStreamingClient = DebugCannedRecipeClient()
+            sendUserMessage("Turkey chili for 6, one pot. Generate the recipe.")
         case .miseEnPlace:
             // Strip the section so the trigger shows, and clear the "don't show
             // again" flag so the modal is reachable on every launch.
@@ -1989,6 +2007,9 @@ final class AppStore: ObservableObject {
 
         chatTranscript.remove(at: index)
         saveSession()
+        // The generate pill adds no user bubble, so the tail is then Sous's own message
+        // naming the dish. Only drop the tail when it is the turn being re-sent.
+        let tailIsThisTurn = chatTranscript.last?.role == .user
 
         guard useLiveLLM else {
             let patchSet = proposer.propose(userText: payload.userText, recipe: uiState.recipe)
@@ -2003,6 +2024,7 @@ final class AppStore: ObservableObject {
             await self.sendWithLLM(
                 payload.userText,
                 referencedItem: payload.referencedItem,
+                dropConversationHistoryTail: tailIsThisTurn,
                 isNewRecipe: payload.isNewRecipe,
                 generation: gen
             )
@@ -2261,6 +2283,11 @@ final class AppStore: ObservableObject {
     /// Streams a creation response from the model, parsing NDJSON lines and applying them to
     /// the canvas incrementally. Falls back to handleExplorationResponse if the model outputs
     /// standard exploration JSON instead of NDJSON.
+    ///
+    /// The canvas stays closed until an ingredient *and* a step have arrived; earlier lines
+    /// are held. The model can stop after the title, and opening is what saves the recipe
+    /// and spends one of the user's recipes, so nothing may open before there is something
+    /// to cook. A reply that never gets that far is reported as a failed turn.
     private func streamCreationRecipe(
         request: LLMRequest,
         streamingClient: any StreamingLLMClient,
@@ -2273,9 +2300,25 @@ final class AppStore: ObservableObject {
 
         var lineBuffer = ""
         var accumulatedText = ""
-        var isNDJSON: Bool? = nil
         var hasBegunRecipe = false
-        var pendingChatText: String? = nil
+        var heldLines: [StreamedRecipeLine] = []
+
+        func receive(_ rawLine: String) {
+            // A line that does not parse is skipped, wherever it is, so one garbled line
+            // cannot throw away the recipe that follows it.
+            for line in StreamedRecipeLine.parseAll(rawLine) {
+                if hasBegunRecipe {
+                    applyStreamedLine(line)
+                    continue
+                }
+                heldLines.append(line)
+                if Self.hasIngredientAndStep(heldLines) {
+                    openStreamedRecipe(with: heldLines)
+                    heldLines = []
+                    hasBegunRecipe = true
+                }
+            }
+        }
 
         do {
             for try await token in llmStream {
@@ -2286,43 +2329,7 @@ final class AppStore: ObservableObject {
                 while let newlineIdx = lineBuffer.firstIndex(of: "\n") {
                     let line = String(lineBuffer[lineBuffer.startIndex..<newlineIdx])
                     lineBuffer = String(lineBuffer[lineBuffer.index(after: newlineIdx)...])
-                    let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { continue }
-
-                    if isNDJSON == nil {
-                        if let parsed = StreamedRecipeLine.parse(trimmed) {
-                            isNDJSON = true
-                            if case .chat(let text) = parsed {
-                                pendingChatText = text
-                            } else {
-                                beginStreamedRecipe()
-                                hasBegunRecipe = true
-                                if let chatText = pendingChatText {
-                                    applyStreamedLine(.chat(text: chatText))
-                                    pendingChatText = nil
-                                }
-                                applyStreamedLine(parsed)
-                            }
-                        } else {
-                            isNDJSON = false
-                        }
-                    } else if isNDJSON == true {
-                        guard let parsed = StreamedRecipeLine.parse(trimmed) else { continue }
-                        if !hasBegunRecipe {
-                            if case .chat(let text) = parsed {
-                                pendingChatText = text
-                                continue
-                            }
-                            beginStreamedRecipe()
-                            hasBegunRecipe = true
-                            if let chatText = pendingChatText {
-                                applyStreamedLine(.chat(text: chatText))
-                                pendingChatText = nil
-                            }
-                        }
-                        applyStreamedLine(parsed)
-                    }
-                    // isNDJSON == false: just accumulate, handled after stream ends
+                    receive(line)
                 }
             }
         } catch {
@@ -2332,57 +2339,93 @@ final class AppStore: ObservableObject {
             // turn. A stream that already began writing a recipe mutated state, so
             // that turn is reported without a RETRY — re-sending it is the patch
             // contract's business, not a one-tap affordance.
-            let failure = ChatFailure.classify((error as? LLMError) ?? .network)
-            let payload: ChatFailureRecord.RetryPayload? = (hasBegunRecipe ? nil : retryUserText.map {
-                ChatFailureRecord.RetryPayload(userText: $0, referencedItem: nil, isNewRecipe: true)
-            })
-            append(ChatMessage(
-                role: .assistant,
-                text: failure.message,
-                failure: ChatFailureRecord(failure: failure, retry: payload)
-            ))
-            llmDebugStatus = "failed"
+            appendCreationFailure((error as? LLMError) ?? .network,
+                                  retryUserText: hasBegunRecipe ? nil : retryUserText)
             return
         }
 
         guard !Task.isCancelled else { return }
 
         // Process any remaining content in the line buffer after stream ends
-        let remaining = lineBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !remaining.isEmpty, isNDJSON != false {
-            if let parsed = StreamedRecipeLine.parse(remaining) {
-                if !hasBegunRecipe {
-                    beginStreamedRecipe()
-                    hasBegunRecipe = true
-                    if let chatText = pendingChatText {
-                        applyStreamedLine(.chat(text: chatText))
-                        pendingChatText = nil
-                    }
-                }
-                applyStreamedLine(parsed)
-            }
-        }
+        receive(lineBuffer)
 
         guard llmGeneration == generation else { return }
 
         if hasBegunRecipe {
             finalizeStreamedRecipe()
+        } else if let reply = Self.chatOnlyReply(heldLines) {
+            // The model talked instead of generating, usually to ask about an allergy.
+            // That is worth reading. The generate pill is the way forward from here.
+            nextLLMContext = nil
+            append(ChatMessage(role: .assistant, text: reply))
+            canGenerateRecipe = true
+            llmDebugStatus = "succeeded"
+        } else if !heldLines.isEmpty {
+            // The model started a recipe but never gave an ingredient and a step.
+            appendCreationFailure(.decodeInvalidJSON, retryUserText: retryUserText)
         } else {
             // Exploration mode: model returned standard JSON rather than NDJSON
-            handleExplorationResponse(accumulatedText)
+            handleExplorationResponse(accumulatedText, retryUserText: retryUserText)
         }
+    }
+
+    private static func hasIngredientAndStep(_ lines: [StreamedRecipeLine]) -> Bool {
+        var ingredient = false, step = false
+        for line in lines {
+            switch line {
+            case .ingredient: ingredient = true
+            case .step:       step = true
+            default:          break
+            }
+        }
+        return ingredient && step
+    }
+
+    /// The message in a reply that is nothing but chat, or nil when the reply also began a
+    /// recipe or its text is stray JSON (the model has sent a bare "{" as its whole answer).
+    private static func chatOnlyReply(_ lines: [StreamedRecipeLine]) -> String? {
+        var reply: String? = nil
+        for line in lines {
+            guard case .chat(let text) = line else { return nil }
+            reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard let reply, !reply.isEmpty, reply.first != "{", reply.first != "[" else { return nil }
+        return reply
+    }
+
+    /// Opens the canvas with everything held so far. The chat line goes last because
+    /// appending a message saves the session, and what is saved must already be a recipe.
+    private func openStreamedRecipe(with lines: [StreamedRecipeLine]) {
+        beginStreamedRecipe()
+        var chatText: String? = nil
+        for line in lines {
+            if case .chat(let text) = line { chatText = text } else { applyStreamedLine(line) }
+        }
+        if let chatText { applyStreamedLine(.chat(text: chatText)) }
+    }
+
+    /// Reports a creation turn that produced nothing usable, with a RETRY that re-sends it.
+    private func appendCreationFailure(_ error: LLMError, retryUserText: String?) {
+        let failure = ChatFailure.classify(error)
+        append(ChatMessage(
+            role: .assistant,
+            text: failure.message,
+            failure: ChatFailureRecord(failure: failure, retry: retryUserText.map {
+                ChatFailureRecord.RetryPayload(userText: $0, referencedItem: nil, isNewRecipe: true)
+            })
+        ))
+        llmDebugStatus = "failed"
     }
 
     /// Parses a standard exploration JSON response and applies it to AppStore state.
     /// Called when the creation streaming path receives non-NDJSON output (exploration phase).
-    private func handleExplorationResponse(_ text: String) {
+    private func handleExplorationResponse(_ text: String, retryUserText: String?) {
         guard let data = text.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            append(ChatMessage(role: .assistant, text: "Something went wrong. Please try again."))
-            llmDebugStatus = "failed"
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let msg = json["assistant_message"] as? String else {
+            appendCreationFailure(.decodeInvalidJSON, retryUserText: retryUserText)
             return
         }
-        let msg = (json["assistant_message"] as? String) ?? "Something went wrong. Please try again."
         let sg = json["suggest_generate"] as? Bool
         let mem = json["proposed_memory"] as? String
         nextLLMContext = nil

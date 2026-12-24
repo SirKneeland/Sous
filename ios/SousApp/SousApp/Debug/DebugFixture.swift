@@ -32,6 +32,8 @@ import SousCore
 ///   -sous-fixture attachFailed            the composer's attachment strip, after a failure
 ///   -sous-fixture chatRetry               a failed chat turn with its RETRY control
 ///   -sous-fixture chatWall                a failed chat turn that hit the recipe cap
+///   -sous-fixture recipeFailed            the model stopping after the title, through the
+///                                         real send path; RETRY then gets a full recipe
 ///   -sous-fixture-entitlement byok        entitlement to fake (default: subscriber)
 enum DebugFixture {
 
@@ -78,6 +80,10 @@ enum DebugFixture {
         /// must show a route to billing and no RETRY. Reaching it for real needs a
         /// genuinely capped account.
         case chatWall
+        /// A committed request whose reply stopped after the title. Unlike `chatRetry`,
+        /// which draws the bubble, this runs the real send and parse path, so it shows
+        /// what the app does with that reply. The model only does it some of the time.
+        case recipeFailed
     }
 
     /// A few saved memories, so the Memories screen has something in it. Normally these
@@ -229,6 +235,48 @@ enum DebugFixture {
             ],
             summary: "Spicier, and a step to help the crust brown"
         )
+    }
+}
+
+/// Canned replies for `-sous-fixture recipeFailed`, streamed in small pieces like the real
+/// thing. The first is copied from the 2026-12-23 quality baseline, where the model ran the
+/// chat and title together and stopped. Every reply after that is a complete recipe.
+final class DebugCannedRecipeClient: StreamingLLMClient {
+    private var callCount = 0
+
+    private static let titleOnly =
+        #"{"type":"chat","text":"Here’s a solid weeknight one-pot ground turkey chili.","type":"meta","title":"One-Pot Ground Turkey Chili with Beans","servings":6}"#
+
+    private static let fullRecipe = """
+    {"type":"meta","title":"One-Pot Ground Turkey Chili with Beans","servings":6}
+    {"type":"chat","text":"Here’s a solid weeknight one-pot ground turkey chili."}
+    {"type":"ingredient","id":"ing-1","text":"2 lb ground turkey"}
+    {"type":"ingredient","id":"ing-2","text":"3 tablespoons chili powder"}
+    {"type":"ingredient","id":"ing-3","text":"2 cans (15 oz) kidney beans, drained"}
+    {"type":"ingredient","id":"ing-4","text":"1 can (28 oz) crushed tomatoes"}
+    {"type":"step","id":"step-1","parentId":null,"text":"Brown the turkey, then stir in the chili powder"}
+    {"type":"step","id":"step-2","parentId":null,"text":"Add the tomatoes and beans and simmer 25 minutes"}
+    """
+
+    func send(_ request: LLMClientRequest) async throws -> LLMRawResponse {
+        throw LLMError.network
+    }
+
+    func stream(_ request: LLMClientRequest) -> AsyncThrowingStream<String, Error> {
+        callCount += 1
+        let reply = callCount == 1 ? Self.titleOnly : Self.fullRecipe
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                var rest = Substring(reply)
+                while !rest.isEmpty, !Task.isCancelled {
+                    continuation.yield(String(rest.prefix(12)))
+                    rest = rest.dropFirst(12)
+                    try? await Task.sleep(nanoseconds: 20_000_000)
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 }
 #endif
