@@ -235,6 +235,7 @@ with the scroll-reveal rule that drove it. What exists is:
 - User messages: burgundy secondary bg (`#F7EAEC`) bubble, ink text, SF Pro
 - Assistant messages: white/surface background, bordered rectangle (not bubble), ink text, SF Pro — renders Markdown (bold, italic, bullet lists, numbered lists, headers)
 - Memory toast: appears at top of chat sheet; shows proposed memory text + Save / Edit / Skip buttons inline
+- Avoid list offer: same place, burgundy fill and white text as the memory toast, shown after it; lists the foods, one line saying why, and Add / Skip. No countdown. Each button takes taps across its half of the card, 44pt high
 - Input bar: square-bordered text field, camera icon left, send icon right
 - Exploration phase option cards: bordered card, dish name in New York, body in SF Pro, left border accent line in burgundy
 

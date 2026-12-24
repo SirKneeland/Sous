@@ -221,6 +221,30 @@ The app now protects the user in two steps:
 
 ---
 
+## Edits to a recipe use a cruder avoid check than new recipes do
+
+- **Area:** `hardAvoidMatch` in `ios/SousCore/Sources/SousCore/Validation/PatchValidator.swift`
+- **Type:** Bug, already in the shipped app
+- **Flagged:** 2026-12-24
+
+Edits are checked with a plain text match. It misses hidden sources, so an edit can add mayonnaise for
+someone who avoids eggs. It also rejects safe foods: "gluten-free tamari" contains the word "gluten".
+Likely fix: use `HardAvoidCheck` there too. Not done yet because it changes how edits behave, and steps
+and notes need separate thought, since they name avoided foods for good reasons.
+
+---
+
+## The avoid list offer is not in the Figma library
+
+- **Area:** `AvoidOfferToast` in `ChatSheetView.swift`, `design/figma-components.js`
+- **Type:** Cleanup
+- **Flagged:** 2026-12-24
+
+It reuses the memory toast's look and existing tokens. Add it beside Memory Toast the next time the
+Figma plugin is run.
+
+---
+
 ## Prompt fixes waiting for the model migration
 
 - **Area:** generation prompt in `OpenAILLMOrchestrator.swift`, `evals/`

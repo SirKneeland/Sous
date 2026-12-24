@@ -70,6 +70,22 @@ Partial patch application is forbidden.
 
 ---
 
+# New Recipe Rules
+
+A new recipe is streamed straight onto the canvas, so it never passes through PatchValidator. These
+rules take its place:
+
+1. A new recipe must not open, save or count toward usage until it has at least one ingredient and one step.
+2. Every ingredient must be checked against the avoid list (`HardAvoidCheck`) before the recipe opens.
+   One violation refuses the whole recipe.
+3. A refused or incomplete reply must show a failure message with RETRY. It must never leave a blank canvas.
+4. Memories are free text and are **not** checked. An allergy protects the user only once it is on the
+   avoid list, and only the user can put it there.
+
+Never rely on the prompt alone for rule 2. In testing, no wording was reliable enough.
+
+---
+
 # Safety Invariant: No Mutation Before Accept
 
 The most important invariant in Sous:
@@ -190,6 +206,8 @@ The following invariants must always be covered by tests:
 - RecipeId mismatch does not mutate state
 - Done steps are immutable
 - Patch application is atomic
+- An incomplete new recipe is never opened, saved or counted
+- A new recipe that lists an avoided ingredient is refused
 
 Breaking any of these tests indicates a **system safety regression**.
 
@@ -203,6 +221,9 @@ Any change to the LLM system prompts (in `OpenAILLMOrchestrator.swift`) must be 
 2. A passing eval run (`cd evals && npm run eval`) before the change is considered complete
 
 A system prompt change without a green eval run is **not done**.
+
+Paid eval runs are on hold until the move to a new text model (decided 2026-12-24), so prompt changes
+wait too. See the Evals section of `CLAUDE.md`.
 
 ---
 

@@ -254,6 +254,11 @@ Examples that count as commit:
 
 If the user is vague ("sure", "ok"), the assistant should confirm which option they mean *without* generating the recipe yet.
 
+### After a commit
+
+- A commit always ends in one of three things: a full recipe, a question about a hard avoid that has no sensible safe version, or a failure message with RETRY.
+- A recipe without at least one ingredient and one step never opens, is never saved, and never counts toward the recipe limit.
+
 ### Exploration response shape
 
 In Exploration phase, the assistant response should:
@@ -308,7 +313,8 @@ Preferences are:
 
 ### Preference Rules
 
-- Hard-avoid violations require explicit user confirmation before proceeding.
+- A new recipe that lists a hard avoid, or a common food that contains one, is refused before it opens. Chat names the ingredient and the avoid, and offers RETRY. It is not saved and does not count toward the recipe limit.
+- When a request conflicts with a hard avoid, Sous makes a safe version and says what it swapped. If no sensible safe version exists, it asks.
 - Preferences must never retroactively modify completed recipe steps.
 - Overrides apply only to the current recipe unless the user explicitly updates their preferences.
 

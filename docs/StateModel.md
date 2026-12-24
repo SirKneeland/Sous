@@ -110,7 +110,7 @@ UserPreferences {
 Rules:
 - UserPreferences are applied silently during recipe creation.
 - UserPreferences must never alter completed recipe steps.
-- Violations of hardAvoids require explicit user confirmation.
+- Edits that violate hardAvoids are rejected. A new recipe that lists a hard avoid is refused before it opens.
 - kitchenEquipment is additive context, not an exhaustive inventory. The absence of an item does not mean the user lacks it.
 - customInstructions are applied to every recipe unless explicitly overridden.
 
@@ -141,6 +141,9 @@ Rules:
 - Memories are included as silent context in LLM requests.
 - Memories must never override hard preferences from UserPreferences.
 - Memories are always visible and editable by the user in Settings.
+- Memories are not checked when a recipe is created. If one states an allergy or an avoided food, chat offers to add that food to hardAvoids.
+- The offer is derived from the saved memories, not stored. Only the answered offers are stored, on the device, so each memory is asked about once.
+- Only a tap on Add changes hardAvoids.
 
 ---
 

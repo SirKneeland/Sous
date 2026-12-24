@@ -14,6 +14,8 @@ accept or reject. Completed steps are immutable.
 - **Exploration → commit flow** — helps you decide what to cook before generating anything.
 - **Persistent preferences** — dietary constraints, equipment, and custom instructions 
   applied silently to every recipe.
+- **Avoid list** — a new recipe that lists something you avoid is refused before it opens. Allergies
+  you mention in chat are offered for the list.
 - **Memories** — remembers things you mention in conversation across sessions.
 - **Recent recipes** — resume any previous session with its recipe and chat history intact.
 

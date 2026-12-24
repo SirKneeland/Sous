@@ -54,6 +54,13 @@
 │   ├── scripts/          # One-off operator scripts (e.g. deletion tombstone backfill)
 │   ├── package.json
 │   └── .env.example
+├── evals/                # Two live LLM eval suites (paid; on hold, see CLAUDE.md)
+│   ├── README.md         # How scoring works, and the current baseline
+│   ├── run.ts            # Behavior suite; its prompt copies must match the Swift source
+│   ├── cases/            # core-behaviors.json, recipe-quality.json
+│   ├── quality/          # Recipe quality suite: checks, judge, side-by-side comparison
+│   ├── lib/, test/       # Shared code and free unit tests (`npm test`)
+│   └── results/          # Run output (gitignored)
 ```
 
 ---
@@ -70,6 +77,8 @@
   - `Models/Patch.swift` — Enum with 8 cases: addIngredient, updateIngredient, removeIngredient, addStep, updateStep, removeStep, addNote, setTitle
   - `Models/PatchSet.swift` — UUID patchSetId, baseRecipeId, baseRecipeVersion, status (pending|accepted|rejected), patches[], summary, baseRecipeSnapshot
   - `Validation/PatchValidator.swift` — Static `validate(patchSet:recipe:) -> PatchValidationResult`; checks version, IDs, step immutability, internal conflicts
+  - `Validation/HardAvoidCheck.swift` — `violation(in:hardAvoids:)`: does this ingredient line of a **new** recipe break the avoid list? Knows what common foods contain (mayonnaise → eggs), accepts "gluten-free tamari", and requires every "X or Y" alternative to be safe. The food tables live here. Edits do not use it: `PatchValidator` has its own plain text match
+  - `Validation/AvoidSuggestion.swift` — `foods(in:notCoveredBy:)`: reads a memory ("You are allergic to peanuts") and returns the foods that belong on the avoid list. No model call. Dislikes and whole diets are left out on purpose
   - `Application/PatchApplier.swift` — Static `apply(patchSet:recipe:) throws -> Recipe`; validates first, then applies atomically, increments recipe.version
   - `LLM/LLMProtocols.swift` — `LLMClient`, `StreamingLLMClient`, and `LLMOrchestrator` protocols (both Sendable); `LLMOrchestrator` declares `run(_:onStreamToken:)` as a protocol requirement with a default no-op extension
   - `LLM/StreamingJSONExtractor.swift` — package-internal `extractPartialAssistantMessage(from:)` function; incrementally extracts the `assistant_message` string value from a partial JSON buffer as tokens accumulate
@@ -93,6 +102,8 @@
 - **Location:** `ios/SousApp/SousApp/`
 - **Key files:**
   - `AppStore.swift` — @MainActor ObservableObject; central state, LLM dispatch, single-flight enforcement, generation-based cancellation; `streamingAssistantMessage: String?` published property drives live streaming UI
+    `streamCreationRecipe` builds a new recipe from the model's line-by-line reply. It holds lines back until there is an ingredient and a step, checks each ingredient against the avoid list, and otherwise shows a failure with RETRY. `avoidOffer` is worked out from the saved memories, not stored; only the answered offers are
+  - `Streaming/StreamedRecipeLine.swift` — parses one line of a streamed new recipe. `parseAll` also splits a chat and title that the model ran together
   - `UIState.swift` — Enum: recipeOnly | chatOpen | patchProposed | patchReview; contains HiddenContext (accumulates rejection facts)
   - `UIStateMachine.swift` — Pure reducer: (UIState, UIEvent) → UIState; 8 defined transitions
   - `UIEvent.swift` — Enum: openChat, closeChat, userDraftChanged, patchReceived, validatePatch, acceptPatch, rejectPatch
@@ -125,7 +136,7 @@
   - `Persistence/SessionSnapshot.swift` — Codable struct; schemaVersion, recipe, pendingPatchSet, chatMessages[], nextLLMContext, savedAt
   - `Persistence/SessionPersistence.swift` — Static helpers: save (atomic), load (nil on absent/corrupt), clear; all accept optional URL for test injection
   - `Preferences/UserPreferences.swift` — `UserPreferences` Codable struct (hardAvoids, servingSize, equipment, customInstructions) + `UserPreferencesPersistence` (UserDefaults-backed, injectable for tests)
-  - `Preferences/MemoryItem.swift` — `MemoryItem` Codable struct (id, text, createdAt) + `MemoriesPersistence` (UserDefaults-backed, injectable for tests)
+  - `Preferences/MemoryItem.swift` — `AvoidOffer` (a memory's foods that are not on the avoid list yet), `MemoryItem` Codable struct (id, text, createdAt) + `MemoriesPersistence` (UserDefaults-backed, injectable for tests)
   - `Views/MemoriesView.swift` — List of saved memories with swipe-to-delete and tap-to-edit sheet
   - `Haptics/SousHaptics.swift` — **The haptic scale, and the only place a tap is made.** `SousHaptic` names ten *events* — `selection`, `activation`, `commit`, `land`, `reveal`, `detentEngage` / `detentRelease`, `notice`, `confirm`, `blocked` — and `SousHaptics.play(_:)` fires one; `.prepare(_:)` warms the Taptic Engine ahead of a latency-sensitive moment. Several roles resolve to the same UIKit style on purpose, as several semantic colours resolve to one primitive. **The intensities are `fileprivate`**, so the compiler stops a view picking a strength, and `check-tokens.py` fails on a feedback generator built anywhere else. Generators are cached per style, so a prepared engine stays warm for a whole gesture. Non-isolated by design — `ThumbDropOverlay`'s `@objc` gesture handler could not reach a `@MainActor` helper; every caller is already on the main thread. The same file holds `SousHapticRamp`, the escalating ladder for drag gestures (one-shot bands at 30 / 60 / 90 pt with an optional entry tick), whose rungs stay raw intensities because a ramp is one event with a curve, not three roles. See decision 27.
   - `Shade/ShadePresentation.swift` — **(window shade)** `@Observable` state machine for the
@@ -268,12 +279,14 @@ so re-registered (previously-deleted) users can be stored without a trial.
 
 - **Core logic tests:** `SousCoreTests`
   - Location: `ios/SousCore/Tests/SousCoreTests/`
-  - Key files: PatchValidatorTests.swift, PatchApplierTests.swift, PatchSetDecoderTests.swift, OpenAILLMOrchestratorTests.swift, ImagePreparatorTests.swift, LLMTypesTests.swift, MultimodalTypesTests.swift, RecipeCodableTests.swift, PatchCodableTests.swift
+  - Key files: PatchValidatorTests.swift, PatchApplierTests.swift, PatchSetDecoderTests.swift, HardAvoidCheckTests.swift, AvoidSuggestionTests.swift, OpenAILLMOrchestratorTests.swift, ImagePreparatorTests.swift, LLMTypesTests.swift, MultimodalTypesTests.swift, RecipeCodableTests.swift, PatchCodableTests.swift
   - Run with: `swift test` (from `ios/SousCore/`)
 
 - **App target tests:** `SousAppTests`
   - Location: `ios/SousApp/SousAppTests/`
-  - Key files: AppStoreTests.swift, UIStateMachineTests.swift, OpenAIClientTests.swift, OpenAIKeyProviderTests.swift, PhotoSendStateTests.swift, PhotoSendCoordinatorTests.swift, ImageAcquisitionStateTests.swift, LLMDebugExportTests.swift, SessionPersistenceTests.swift, MarkdownParserTests.swift, UserPreferencesTests.swift, MemoriesTests.swift, ShadePresentationTests.swift
+  - Key files: AppStoreTests.swift, UIStateMachineTests.swift, OpenAIClientTests.swift, OpenAIKeyProviderTests.swift, PhotoSendStateTests.swift, PhotoSendCoordinatorTests.swift, ImageAcquisitionStateTests.swift, LLMDebugExportTests.swift, SessionPersistenceTests.swift, MarkdownParserTests.swift, UserPreferencesTests.swift, MemoriesTests.swift, AvoidOfferTests.swift, BadRecipeReplyTests.swift (canned bad replies through the real client), ShadePresentationTests.swift
+  - **Any test that creates an `AppStore` must be `async`.** Releasing one from a synchronous
+    main-actor test crashes the test host with "pointer being freed was not allocated".
   - **Note:** every test method is annotated `@MainActor`. The app builds with
     `-default-isolation=MainActor`, so an un-annotated async test hops off the actor and
     cannot touch most app types; annotating the *class* instead takes the test host down at
@@ -348,8 +361,8 @@ thing is how that happens, so the copy is gone rather than refreshed.
 ## Notes for Future Sessions
 
 - **Swift version is 6.2** — strict concurrency checking is enabled. Any new code touching shared state must be @MainActor or Sendable-safe.
-- **Two LLM models in AppStore:** `liveLLMModel = "gpt-4o-mini"` (text path, also used for import structuring) and `multimodalLLMModel = "gpt-4o"` (vision path). The orchestrator always uses whatever model it is initialized with; the model choice lives in AppStore.
-- **Import pipeline is two-step:** Apple Vision OCR (on-device, free) extracts raw text from the image, then a `gpt-4o-mini` text-only call structures it into a PatchSet. No image is ever sent to OpenAI during import. Paste text skips Vision entirely.
+- **Two LLM model settings in AppStore:** `liveLLMModel` (text path, also used for import structuring) and `multimodalLLMModel` (vision path). Both are `gpt-5.4-mini` today. The orchestrator always uses whatever model it is initialized with; the model choice lives in AppStore.
+- **Import pipeline is two-step:** Apple Vision OCR (on-device, free) extracts raw text from the image, then a text-only call to `liveLLMModel` structures it into a PatchSet. No image is ever sent to OpenAI during import. Paste text skips Vision entirely.
 - **Import bypasses patch review:** `runImportLLM` calls `PatchApplier.apply()` directly and sets `uiState = .recipeOnly(recipe:)` inline — the UIStateMachine patch review states are never entered during import.
 - **Streaming is text-only (M18 scope):** The multimodal path (`sendWithMultimodalLLM`) does NOT stream. The streaming path in `OpenAIClient` omits the image even if one is present; this is correct for text-only streaming responses.
 - **Streaming token bridge pattern:** `AppStore.sendWithLLM` uses `AsyncStream.makeStream(of: String.self)` + a `Task { @MainActor in }` consumer to bridge streaming tokens from the orchestrator's non-isolated context to the main actor. `tokenContinuation` is `Sendable` and can be captured in the `@Sendable` `onStreamToken` callback safely.
@@ -358,7 +371,7 @@ thing is how that happens, so the copy is gone rather than refreshed.
 - **Session persistence is live (M10)** — `SessionPersistence` + `SessionSnapshot` are implemented. AppStore silently restores on launch from `Documents/sous_session.json`. The old `SessionStore.swift` skeleton has been replaced.
 - **`src/`, `api/`, `server/` directories have been removed** — they were web/backend infrastructure from an earlier prototype phase and are not part of the iOS project.
 - **Seed recipe** in AppStore is hardcoded: "Simple Bread" with 3 ingredients, 3 steps (1 marked done), 1 note. The done step is intentional — it tests immutability in the live app.
-- **Multimodal wiring is complete (M9):** `OpenAILLMOrchestrator` now has `run(MultimodalLLMRequest)` which attaches the image to the client request and uses `gpt-4o`. The `LLMOrchestrator` protocol carries a default extension that falls back to `run(request.base)` so test mocks require no changes.
+- **Multimodal wiring is complete (M9):** `OpenAILLMOrchestrator` now has `run(MultimodalLLMRequest)` which attaches the image to the client request and uses `multimodalLLMModel`. The `LLMOrchestrator` protocol carries a default extension that falls back to `run(request.base)` so test mocks require no changes.
 - **No external Swift dependencies** — pure stdlib + Foundation + SousCore SPM. Adding a dependency requires operator approval per CLAUDE.md.
 - **Backend sync (Project 2)** — `AppStore` holds an optional `backend: any SousSyncBackend` (attached at launch via `attachBackend(SousAPIClient.shared)`; nil in unit tests unless a mock is injected). Preferences and memories sync to the backend on every local save, fire-and-forget and silent on failure. `hydrateFromBackend()` runs once after a fresh sign-in: server wins on the preference fields it owns (voice/unit-system are device-local and preserved), and memories are merged by id (server wins on conflict; local-only items are kept and pushed up). `clearAllLocalData()` wipes preferences, memories, and all recipe sessions on account deletion. The BYOK-vs-proxy routing fork for Project 3 is commented in `sendWithLLM`.
 - **`xcodebuild test` requires a simulator to be available.** If CI doesn't have one, tests may fail at launch, not in logic. The same applies locally after a long session: repeated install/launch cycles can leave the simulator refusing to launch the test runner, which reads as a test failure but is not one. `xcrun simctl shutdown <udid> && xcrun simctl boot <udid>` clears it. **Do not reach for `simctl erase`** — it wipes the device's data, including the signed-in account and saved recipes.

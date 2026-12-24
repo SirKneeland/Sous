@@ -221,6 +221,8 @@ Patches that generate or modify ingredients or steps must respect User Defaults:
 - `hardAvoids` are hard constraints.
 - `portions` affects quantitative scaling only.
 
+New recipes are not patches. Their avoid-list check is described under "New Recipe Rules" in `docs/ArchGuardrails.md`.
+
 The assistant must not introduce any hard-avoid item (or obvious derivatives) unless the user explicitly overrides it for this recipe.
 
 If a request conflicts with `hardAvoids`, the assistant must ask for clarification and emit no PatchSet.

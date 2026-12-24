@@ -78,6 +78,9 @@ The short version:
 - Only one pending PatchSet at a time
 - Patch application is atomic (all or nothing)
 - PatchSets targeting a stale version must be rejected
+- A new recipe opens, saves and counts only once it has an ingredient and a step, and only if no
+  ingredient breaks the avoid list (`HardAvoidCheck`). The prompt alone is not enough: see
+  "New Recipe Rules" in `docs/ArchGuardrails.md`
 
 Violating any of these is a critical bug, not a style issue.
 
@@ -247,6 +250,14 @@ entitlement, never computed locally:
 
 The Sous repo has two live LLM eval suites at `/evals`: behavior (`npm run eval`) and recipe quality (`npm run eval:quality`). `evals/README.md` explains the scoring. Claude Code must treat evals as a first-class responsibility alongside unit tests.
 
+**Paid runs are on hold (operator's decision, 2026-12-24) until Sous moves to a new text model.**
+`npm run eval`, `eval:quality` and `eval:compare` all cost money. Until the migration:
+- Do not run them unless the operator asks for that run.
+- Do not change the system prompts, since a prompt change is not done without a run. Add the idea to
+  "Prompt fixes waiting for the model migration" in `docs/KnownIssues.md` instead.
+- `npm test` in `/evals` is free. Keep running it after changing eval code.
+- The migration itself needs both suites and a new baseline in `evals/README.md`. Remove this note then.
+
 **When to write new eval cases:**
 - Any time a new LLM behavior rule is added or changed in the system prompts (in OpenAILLMOrchestrator.swift)
 - Any time a bug is found that involves unexpected model output
@@ -300,6 +311,9 @@ xcrun simctl launch <udid> com.donutindustries.SousApp -sous-fixture canvas
 - `-sous-fixture review` — recipe + pending patch, landing on the change-review screen
 - `-sous-fixture explore` — no canvas, generate pill showing
 - `-sous-fixture importLoading` — the import sheet's loading crawl
+- `-sous-fixture recipeFailed` / `recipeAvoided` — a new recipe that stops early, or that lists an
+  avoided ingredient, sent through the real streaming path with canned replies. RETRY then gets a
+  full recipe
 - `-sous-fixture avoidOffer` — the offer to add a saved allergy to the avoid list. ADD works
   but is not saved
 - `-sous-fixture photoFailed` — the photo sheet's "could not attach" state

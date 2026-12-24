@@ -12,7 +12,8 @@ Statuses:
 
 ## Project State
 
-**Last reconciled against the codebase:** 2026-10-06.
+**Last reconciled against the codebase:** 2026-10-06. The recipe reliability entry below was added
+2026-12-24 without re-checking the rest.
 
 **Current milestone:** Milestone 33 — Window Shade Navigation. The canvas pull-down and the
 shade itself are built; the explore screen's grab bar and the one-time discoverability hint are
@@ -21,6 +22,9 @@ setup in App Store Connect and Railway plus a sandbox purchase test on a real de
 that is code.
 
 **Recently completed:**
+- Recipe reliability and allergy safety (2026-12-24) — not a numbered milestone. A committed request
+  always gets a recipe, blank recipes never open or count, new recipes are checked against the avoid
+  list, and saved allergies are offered for that list. Gaps and follow-ups are in `docs/KnownIssues.md`
 - Milestone 24 Projects 1–4 — backend, auth, proxy, billing (code complete)
 - Milestone 22 — Step Timers
 - Milestone 21 — Recipe Import

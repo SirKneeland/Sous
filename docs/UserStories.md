@@ -599,3 +599,17 @@
 - And once open, the shade is modal: VoiceOver cannot reach the canvas behind it,
   its controls are labelled, and a "Close" action dismisses it
 - And with Reduce Motion on, the shade crossfades instead of sliding
+
+### US-76: A Commit Always Gets a Recipe
+- Given no recipe canvas exists
+- When the user commits to a dish (e.g. "Turkey chili for 6, one pot. Generate the recipe.")
+- Then a full recipe opens
+- And if the reply has no ingredients or no steps, nothing opens, saves or counts toward the limit
+- And chat shows a failure message with RETRY, which sends the same request again
+
+### US-77: A New Recipe With an Avoided Ingredient Is Refused
+- Given the user's avoid list contains a food (e.g. "fish")
+- When a new recipe lists that food, or a common food that contains it (e.g. Worcestershire sauce)
+- Then the recipe does not open, save or count toward the limit
+- And chat names the ingredient and the avoid, and offers RETRY
+- And an ingredient marked as free of that food (e.g. "gluten-free tamari") is allowed

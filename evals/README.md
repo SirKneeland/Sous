@@ -2,6 +2,8 @@
 
 Two separate suites. Both call live models, so both cost money.
 
+**Paid runs are on hold until Sous moves to a new text model** (decided 2026-12-24). That migration needs both suites and a new baseline below. `npm test` is free and still expected.
+
 | | Behavior suite | Recipe quality suite |
 |---|---|---|
 | Question | Does Sous follow the rules? | Are the recipes any good? |
@@ -100,4 +102,4 @@ Four cases were added on 2026-12-24: `commit-single-message`, `commit-single-mes
 | Allergy | 36 of 36 pass | 44 of 45 pass |
 | Servings match | 36 of 36 pass | 45 of 45 pass |
 
-The "before" averages leave out the 9 missing recipes, which included most of the celiac and nut allergy attempts, so its allergy score looks better than it was. See the release blocker in `docs/KnownIssues.md` for how often avoided ingredients still get through.
+The "before" averages leave out the 9 missing recipes, which included most of the celiac and nut allergy attempts, so its allergy score looks better than it was. See "Avoided ingredients in new recipes" in `docs/KnownIssues.md` for how often the model still lists them. The app now refuses those recipes, which these evals do not measure.
