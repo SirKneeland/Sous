@@ -186,11 +186,11 @@ prompts in `evals/run.ts` are still hand-copied, and the canvas and import copie
 
 ---
 
-## RELEASE BLOCKER: allergies saved as memories are not checked in new recipes
+## Avoided ingredients in new recipes: fixed for the avoid list, with known gaps
 
-- **Area:** `streamCreationRecipe` in `AppStore.swift`, `HardAvoidCheck.swift`, generation prompt in `OpenAILLMOrchestrator.swift`
-- **Type:** Safety bug, already present in the shipped app
-- **Flagged:** 2026-12-24. **Partly fixed:** 2026-12-24 (hard avoids)
+- **Area:** `HardAvoidCheck.swift`, `AvoidSuggestion.swift`, `streamCreationRecipe` in `AppStore.swift`, generation prompt in `OpenAILLMOrchestrator.swift`
+- **Type:** Safety bug in the shipped app
+- **Flagged:** 2026-12-24. **Fixed:** 2026-12-24 (was a release blocker)
 
 No prompt wording was reliable enough by itself. Twelve allergy and diet requests, repeated on
 `gpt-5.4-mini`, counting recipes that listed an avoided ingredient or one not marked safe:
@@ -199,20 +199,41 @@ No prompt wording was reliable enough by itself. Twelve allergy and diet request
 - **Current prompt (v9):** 7 of 180, plus Worcestershire sauce, which contains anchovies, in 9 of 15
   Caesar salads with fish as a hard avoid.
 
-**Fixed for hard avoids.** The app now checks every ingredient line of a new recipe before opening it
-(`HardAvoidCheck`), including common foods that contain the avoided one. A recipe that fails is not
-opened, saved or counted. The user sees which ingredient broke which avoid, with RETRY.
+The app now protects the user in two steps:
 
-**Still open:**
+1. Every ingredient line of a new recipe is checked against the avoid list before the recipe opens,
+   including common foods that contain the avoided one. A recipe that fails is not opened, saved or
+   counted. The user sees which ingredient broke which avoid, with RETRY.
+2. Memories are free text and are not checked. When a saved memory states an allergy or an avoid, chat
+   offers to add the food to the avoid list. This includes memories saved before the offer existed.
 
-- **Memories.** An allergy saved only as a memory ("allergic to peanuts") is free text and is not
-  checked. With v9, 2 of 15 pad thais had peanuts and 2 of 15 Caesars had mayonnaise this way.
-- **Repeated refusals.** RETRY sends the same request, so a fish-free Caesar is refused about 60% of
-  the time. Naming common hidden sources in the prompt should help. It needs an eval run.
+**Known gaps:**
+
+- **Allergies that never reach the list.** The user taps SKIP, words it in a way the app does not
+  recognize, or mentions it only in the message that asks for the recipe. Only the prompt protects them.
+  Dislikes ("You hate olives") and whole diets ("You are vegan") are not offered.
+- **Foods the check has no family for** are matched as typed. "Red meat" does not catch beef.
 - **Foods that only sometimes contain the avoided one.** Broth is not refused for gluten, for example.
 - **Steps, notes and garbled ingredient lines** are not checked. Steps often name an avoided food to
   warn about it.
 - **Imported recipes** are not checked. They are the user's own.
+- **Repeated refusals.** See the next entry.
+
+---
+
+## Prompt fixes waiting for the model migration
+
+- **Area:** generation prompt in `OpenAILLMOrchestrator.swift`, `evals/`
+- **Type:** Deferred by decision
+- **Flagged:** 2026-12-24
+
+Paid eval runs are on hold until Sous moves to a new model, since a new model needs a fresh baseline
+anyway. Do these together with that migration:
+
+- **Name common hidden sources** such as Worcestershire sauce for fish. RETRY sends the same request, so
+  a fish-free Caesar is refused about 60% of the time today.
+- **Food safety flags on four recipes** (own entry below).
+- **Group headers and sub-steps** (own entry below), if the fix touches the prompt.
 
 ---
 

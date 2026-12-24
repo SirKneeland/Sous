@@ -159,6 +159,17 @@
 - When the user taps Skip
 - Then the toast dismisses without saving anything
 
+### US-22a: Saved Allergy Offered for the Avoid List
+- Given a memory that states an allergy or an avoided food (e.g. "You are allergic to peanuts") has been saved
+- And the avoid list does not already cover that food
+- When the memory toast is gone
+- Then chat asks whether to add the food to the avoid list
+- And the question stays until the user taps Add or Skip, including after a relaunch
+- When the user taps Add
+- Then the food is added to the avoid list and new recipes are checked against it
+- When the user taps Skip
+- Then nothing is added and that memory is not asked about again
+
 ### US-23: View and Manage Memories in Settings
 - Given the user has saved memories
 - When they navigate to the Memories section in Settings

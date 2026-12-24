@@ -11,7 +11,7 @@ import Foundation
 ///
 /// It lists foods that *normally* contain something. It cannot vouch for one that only
 /// sometimes does, such as stock for someone avoiding gluten, and it never sees allergies
-/// saved as memories, which are free text.
+/// saved as memories, which are free text (see `AvoidSuggestion`).
 public enum HardAvoidCheck {
 
     /// The first hard avoid `ingredient` breaks, as the user typed it, or nil when none.
@@ -29,6 +29,24 @@ public enum HardAvoidCheck {
         }
         return nil
     }
+
+    /// Whether the list already protects against `food`: "nuts" covers "peanuts", but
+    /// "peanuts" does not cover "nuts".
+    static func covers(_ food: String, hardAvoids: [String]) -> Bool {
+        let listed = hardAvoids.flatMap(foods(in:))
+        return foods(in: food).allSatisfy { wanted in
+            if listed.contains(wanted) { return true }
+            guard let families = aliases[wanted.joined(separator: " ")] else {
+                return violation(in: food, hardAvoids: hardAvoids) != nil
+            }
+            return families.allSatisfy { family in
+                listed.contains { aliases[$0.joined(separator: " ")]?.contains(family) == true }
+            }
+        }
+    }
+
+    /// Whether `food`, a singular lowercase word, names a whole family such as gluten or dairy.
+    static func isKnownFamily(_ food: String) -> Bool { aliases[food] != nil }
 
     // MARK: - Matching
 
@@ -76,7 +94,7 @@ public enum HardAvoidCheck {
 
     /// Lowercase singular words without accents. A separator that sits before a letter
     /// becomes `separatorWord`, so "milk/cream" splits and "1/2 cup" does not.
-    private static func words(in text: String, separators: String, separatorWord: String) -> [String] {
+    static func words(in text: String, separators: String = "", separatorWord: String = "") -> [String] {
         let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()
         var result: [String] = []
         var current = ""
@@ -122,7 +140,7 @@ public enum HardAvoidCheck {
 
     // MARK: - What foods contain
 
-    private struct Family: Sendable {
+    private struct Family: Equatable, Sendable {
         /// Foods that normally contain the avoided thing.
         let sources: [[String]]
         /// Phrases that contain a source word but are fine ("coconut milk" for dairy).
@@ -141,7 +159,7 @@ public enum HardAvoidCheck {
     }
 
     private static func phrase(_ text: String) -> [String] {
-        words(in: text, separators: "", separatorWord: "")
+        words(in: text)
     }
 
     /// How people write an avoid, and which foods it covers. Anything else is matched as typed.

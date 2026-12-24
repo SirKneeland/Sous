@@ -300,6 +300,8 @@ xcrun simctl launch <udid> com.donutindustries.SousApp -sous-fixture canvas
 - `-sous-fixture review` — recipe + pending patch, landing on the change-review screen
 - `-sous-fixture explore` — no canvas, generate pill showing
 - `-sous-fixture importLoading` — the import sheet's loading crawl
+- `-sous-fixture avoidOffer` — the offer to add a saved allergy to the avoid list. ADD works
+  but is not saved
 - `-sous-fixture photoFailed` — the photo sheet's "could not attach" state
 - `-sous-fixture miseEnPlace` — a recipe with no mise en place, so the trigger and its modal
   are reachable

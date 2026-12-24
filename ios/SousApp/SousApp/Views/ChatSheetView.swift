@@ -203,22 +203,38 @@ struct ChatSheetView: View {
             .allowsHitTesting(false)
             .ignoresSafeArea(edges: .top)
         }
-        .overlay(alignment: .top) {
-            if let proposal = store.pendingMemoryProposal {
-                MemoryProposalToast(
-                    text: proposal,
-                    onSave: { text, firstPersonText, trigger in
-                        Task { await store.saveMemoryOnly(text: text, firstPersonText: firstPersonText, trigger: trigger) }
-                    },
-                    onComplete: { store.dismissMemoryProposal() },
-                    onDismiss: { store.dismissMemoryProposal() },
-                    onNavigateToMemories: { onNavigateToMemories() }
-                )
-                .padding(.top, 4)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
+        .overlay(alignment: .top) { memoryToast }
         .animation(.easeInOut(duration: 0.25), value: store.pendingMemoryProposal != nil)
+        .animation(.easeInOut(duration: 0.25), value: store.avoidOffer)
+    }
+
+    // MARK: - Memory Toast
+
+    /// A proposed memory first, then the offer that follows a saved allergy.
+    @ViewBuilder
+    private var memoryToast: some View {
+        if let proposal = store.pendingMemoryProposal {
+            MemoryProposalToast(
+                text: proposal,
+                onSave: { text, firstPersonText, trigger in
+                    Task { await store.saveMemoryOnly(text: text, firstPersonText: firstPersonText, trigger: trigger) }
+                },
+                onComplete: { store.dismissMemoryProposal() },
+                onDismiss: { store.dismissMemoryProposal() },
+                onNavigateToMemories: { onNavigateToMemories() }
+            )
+            .padding(.top, 4)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        } else if let offer = store.avoidOffer {
+            AvoidOfferToast(
+                foods: offer.foods,
+                onAdd: { store.acceptAvoidOffer(offer) },
+                onSkip: { store.declineAvoidOffer(offer) }
+            )
+            .id(offer.key)
+            .padding(.top, 4)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
     }
 
     // MARK: - Main Chat View
@@ -350,22 +366,9 @@ struct ChatSheetView: View {
                 .ignoresSafeArea(edges: isFullscreen ? .top : [])
             }
         }
-        .overlay(alignment: .top) {
-            if let proposal = store.pendingMemoryProposal {
-                MemoryProposalToast(
-                    text: proposal,
-                    onSave: { text, firstPersonText, trigger in
-                        Task { await store.saveMemoryOnly(text: text, firstPersonText: firstPersonText, trigger: trigger) }
-                    },
-                    onComplete: { store.dismissMemoryProposal() },
-                    onDismiss: { store.dismissMemoryProposal() },
-                    onNavigateToMemories: { onNavigateToMemories() }
-                )
-                .padding(.top, 4)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
+        .overlay(alignment: .top) { memoryToast }
         .animation(.easeInOut(duration: 0.25), value: store.pendingMemoryProposal != nil)
+        .animation(.easeInOut(duration: 0.25), value: store.avoidOffer)
     }
 
     // MARK: - Attachment Strip
@@ -968,6 +971,52 @@ private struct MemoryProposalToast: View {
             timerPaused = false
             onSave(displayText, firstPersonSnapshot, .editedThenSaved)
         }
+    }
+}
+
+// MARK: - Avoid Offer Toast
+
+/// Follows a saved allergy. It has no countdown: a hard avoid refuses whole recipes, so it is
+/// only ever added by a tap, and the question stays until it gets an answer.
+private struct AvoidOfferToast: View {
+    let foods: [String]
+    let onAdd: () -> Void
+    let onSkip: () -> Void
+
+    var body: some View {
+        // White on burgundy in both themes, like MemoryProposalToast.
+        VStack(alignment: .leading, spacing: 0) {
+            Text("ADD TO YOUR AVOID LIST?")
+                .font(.sousButton)
+                .padding(.bottom, 6)
+            Text(foods.joined(separator: ", "))
+                .font(.sousBody)
+                .padding(.bottom, 4)
+            Text("Sous checks every new recipe against this list, but not against memories.")
+                .font(.sousCaption)
+            HStack(spacing: 0) {
+                button("ADD", action: onAdd)
+                button("SKIP", action: onSkip)
+            }
+        }
+        .foregroundStyle(Color.white)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .background(Color.sousTerracotta)
+        .padding(.horizontal, 16)
+    }
+
+    /// Takes taps across its whole half of the card, not just on the word.
+    private func button(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.sousButton)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

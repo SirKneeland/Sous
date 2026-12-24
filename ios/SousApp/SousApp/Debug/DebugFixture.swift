@@ -24,6 +24,7 @@ import SousCore
 ///   -sous-fixture paywall                 the subscription wall
 ///   -sous-fixture capReached              the 100-a-month hard stop
 ///   -sous-fixture memoryToast             the memory proposal toast, over the chat
+///   -sous-fixture avoidOffer              the offer to add a memory's allergies to the avoid list
 ///   -sous-fixture importLoading           the import sheet's loading crawl
 ///   -sous-fixture photoFailed             the photo sheet's "could not attach" state
 ///   -sous-fixture miseEnPlace             a recipe with no mise en place, so the
@@ -52,6 +53,8 @@ enum DebugFixture {
         case capReached
         /// A memory proposal toast over the chat. Normally needs a live model turn.
         case memoryToast
+        /// The offer that follows a saved allergy, in the same place as the memory toast.
+        case avoidOffer
         /// The import sheet, open on its loading crawl. Reaching this for real means
         /// catching the gap between sending a recipe and the model answering, which on
         /// a fast failure is under a second — too short to look at, let alone check in

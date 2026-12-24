@@ -26,6 +26,21 @@ struct MemoryItem: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+// MARK: - AvoidOffer
+
+/// Foods a saved memory rules out that are not on the avoid list yet.
+struct AvoidOffer: Equatable {
+    let memoryID: UUID
+    let foods: [String]
+
+    /// Identifies the question, so it is asked once. Editing the memory to name another
+    /// food makes it a new question.
+    var key: String { "\(memoryID.uuidString)|\(foods.joined(separator: ","))" }
+
+    /// Keys of the offers the user has answered, either way.
+    static let answeredDefaultsKey = "sous_answered_avoid_offers"
+}
+
 // MARK: - MemoriesPersistence
 
 /// Reads and writes [MemoryItem] to UserDefaults.

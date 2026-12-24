@@ -328,6 +328,13 @@ Sous can remember things the user expresses in conversation and apply them as co
 - The toast has a 10-second timeout. Default timeout behavior is to save. The timeout pauses as soon as the user taps anywhere on the toast.
 - Haptic feedback fires when a memory is proposed and when one is saved.
 
+### Avoid List Offer
+
+- New recipes are checked against the avoid list, not against memories.
+- When a saved memory states an allergy, an intolerance or a food someone avoids, chat offers to add that food to the avoid list. Dislikes are not offered.
+- The offer has two buttons, **Add** and **Skip**, and no timeout. Nothing is added without a tap.
+- Each memory is asked about once. Memories saved before this existed are offered too, one at a time.
+
 ### Memory Format
 
 Memories are phrased in third person (e.g. "hates cilantro", "cooking for two young kids").

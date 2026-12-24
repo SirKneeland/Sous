@@ -83,7 +83,7 @@ final class AppStore: ObservableObject {
 
     /// False when a test orchestrator is injected; skips all disk I/O so tests
     /// are isolated from the real session file and from each other.
-    private let isPersistenceEnabled: Bool
+    private var isPersistenceEnabled: Bool
 
     /// True once the current session has earned a history entry — either the user has sent a
     /// message or a recipe canvas has been created.  False for freshly-created blank sessions
@@ -131,6 +131,8 @@ final class AppStore: ObservableObject {
     @Published var memories: [MemoryItem] = []
     /// A memory text the LLM has proposed to save. Non-nil while the toast is showing.
     @Published var pendingMemoryProposal: String? = nil
+    /// Avoid-list offers the user has answered, by `AvoidOffer.key`.
+    @Published private var answeredAvoidOffers: Set<String> = []
     /// True when a non-empty API key is stored in the Keychain. Drives the first-launch onboarding callout.
     @Published var hasAPIKey: Bool
     /// The recipe row the user asked Sous about via the swipe action. Shown as a quote chip
@@ -273,6 +275,8 @@ final class AppStore: ObservableObject {
         if isPersistenceEnabled {
             userPreferences = UserPreferencesPersistence.load(from: preferencesDefaults ?? .standard)
             memories = MemoriesPersistence.load(from: preferencesDefaults ?? .standard)
+            answeredAvoidOffers = Set((preferencesDefaults ?? .standard)
+                .stringArray(forKey: AvoidOffer.answeredDefaultsKey) ?? [])
         }
 
         if testOrchestrator == nil {
@@ -536,6 +540,40 @@ final class AppStore: ObservableObject {
         pendingMemoryProposal = nil
     }
 
+    // MARK: Avoid list offer
+
+    /// The next memory whose foods belong on the avoid list, or nil. Worked out from what is
+    /// saved, so it survives a relaunch, covers memories saved before this existed, and goes
+    /// away if the memory is deleted. Shown in chat until answered, one memory at a time.
+    var avoidOffer: AvoidOffer? {
+        for memory in memories {
+            let foods = AvoidSuggestion.foods(in: memory.text, notCoveredBy: userPreferences.hardAvoids)
+            let offer = AvoidOffer(memoryID: memory.id, foods: foods)
+            if !foods.isEmpty, !answeredAvoidOffers.contains(offer.key) { return offer }
+        }
+        return nil
+    }
+
+    func acceptAvoidOffer(_ offer: AvoidOffer) {
+        // Marked first: if the user later takes the food off the list, that is final too.
+        markAnswered(offer)
+        var prefs = userPreferences
+        prefs.hardAvoids += offer.foods
+        updatePreferences(prefs)
+        SousHaptics.play(.confirm)
+    }
+
+    func declineAvoidOffer(_ offer: AvoidOffer) {
+        markAnswered(offer)
+    }
+
+    private func markAnswered(_ offer: AvoidOffer) {
+        answeredAvoidOffers.insert(offer.key)
+        if isPersistenceEnabled {
+            (preferencesDefaults ?? .standard).set(answeredAvoidOffers.sorted(), forKey: AvoidOffer.answeredDefaultsKey)
+        }
+    }
+
     private func saveMemories() {
         if isPersistenceEnabled {
             MemoriesPersistence.save(memories, to: preferencesDefaults ?? .standard)
@@ -641,10 +679,12 @@ final class AppStore: ObservableObject {
     /// recipe session. Used on account deletion. Returns to the blank state.
     func clearAllLocalData() {
         memories = []
+        answeredAvoidOffers = []
         userPreferences = UserPreferences()
         if isPersistenceEnabled {
             MemoriesPersistence.clear(from: preferencesDefaults ?? .standard)
             UserPreferencesPersistence.clear(from: preferencesDefaults ?? .standard)
+            (preferencesDefaults ?? .standard).removeObject(forKey: AvoidOffer.answeredDefaultsKey)
         }
         SessionPersistence.clearAll(in: sessionsDirectory)
         keyProvider.clearKey()
@@ -667,11 +707,13 @@ final class AppStore: ObservableObject {
         // Memories are real user context, so every fixture carries a few — it keeps the
         // Memories screen reachable and the LLM context realistic.
         if memories.isEmpty { memories = DebugFixture.memories() }
+        // Only its own fixture shows the avoid-list offer. In memory only.
+        while fixture != .avoidOffer, let offer = avoidOffer { answeredAvoidOffers.insert(offer.key) }
         // Canvasless fixtures land on the fullscreen chat. The overlay chat used over
         // a canvas animates in from off-screen on a *change* of isChatOpen, which a
         // fixture that launches already-open never triggers — see docs/KnownIssues.md.
         let canvaslessFixtures: [DebugFixture.Kind] = [
-            .explore, .memoryToast, .photoFailed, .attachPreparing, .attachFailed,
+            .explore, .memoryToast, .avoidOffer, .photoFailed, .attachPreparing, .attachFailed,
             .chatRetry, .chatWall, .recipeFailed, .recipeAvoided,
         ]
         hasCanvas = !canvaslessFixtures.contains(fixture)
@@ -694,6 +736,17 @@ final class AppStore: ObservableObject {
                 hidden: HiddenContext()
             )
             pendingMemoryProposal = "You cook on induction"
+        case .avoidOffer:
+            uiState = .chatOpen(
+                recipe: Recipe(id: UUID(), version: 1, title: "New Recipe"),
+                draftUserText: "",
+                hidden: HiddenContext()
+            )
+            // ADD writes to the avoid list, so nothing here may reach the saved one.
+            backend = nil
+            isPersistenceEnabled = false
+            userPreferences.hardAvoids = []
+            memories = [MemoryItem(text: "Your son is allergic to peanuts and shellfish")]
         case .explore:
             uiState = .chatOpen(
                 recipe: Recipe(id: UUID(), version: 1, title: "New Recipe"),
