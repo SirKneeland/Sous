@@ -137,7 +137,7 @@ Rules:
 - Memories are proposed by the AI, never saved automatically without user action.
 - Every proposed memory must be surfaced to the user via a toast before saving.
 - The user may save, edit, or skip any proposed memory.
-- A proposed memory that times out (10 seconds) is saved automatically only if the user has not dismissed it.
+- A proposed memory that times out (6 seconds) is saved automatically only if the user has not dismissed it.
 - Memories are included as silent context in LLM requests.
 - Memories must never override hard preferences from UserPreferences.
 - Memories are always visible and editable by the user in Settings.

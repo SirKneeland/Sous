@@ -331,7 +331,7 @@ Sous can remember things the user expresses in conversation and apply them as co
 - Save commits the memory immediately.
 - Edit opens an edit flow before saving.
 - Skip dismisses the toast without saving.
-- The toast has a 10-second timeout. Default timeout behavior is to save. The timeout pauses as soon as the user taps anywhere on the toast.
+- The toast has a 6-second timeout. Default timeout behavior is to save. The timeout pauses as soon as the user taps anywhere on the toast.
 - Haptic feedback fires when a memory is proposed and when one is saved.
 
 ### Avoid List Offer

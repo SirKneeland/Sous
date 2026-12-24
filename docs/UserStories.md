@@ -137,7 +137,7 @@
 
 ### US-19: Memory Saved via Timeout
 - Given a memory toast is visible and the user has not interacted with it
-- When 10 seconds elapse
+- When 6 seconds elapse
 - Then the memory is saved automatically
 - And the toast dismisses
 
