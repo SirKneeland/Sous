@@ -186,29 +186,33 @@ prompts in `evals/run.ts` are still hand-copied, and the canvas and import copie
 
 ---
 
-## RELEASE BLOCKER: new recipes can still contain an avoided ingredient
+## RELEASE BLOCKER: allergies saved as memories are not checked in new recipes
 
-- **Area:** generation prompt in `OpenAILLMOrchestrator.swift`, `streamCreationRecipe` in `AppStore.swift`
+- **Area:** `streamCreationRecipe` in `AppStore.swift`, `HardAvoidCheck.swift`, generation prompt in `OpenAILLMOrchestrator.swift`
 - **Type:** Safety bug, already present in the shipped app
-- **Flagged:** 2026-12-24
+- **Flagged:** 2026-12-24. **Partly fixed:** 2026-12-24 (hard avoids)
 
-The app checks edits against hard avoids (`PatchValidator`), but never checks a newly generated
-recipe. Only the prompt protects the user, and no prompt wording was reliable enough.
+No prompt wording was reliable enough by itself. Twelve allergy and diet requests, repeated on
+`gpt-5.4-mini`, counting recipes that listed an avoided ingredient or one not marked safe:
 
-Twelve allergy and diet requests, repeated on `gpt-5.4-mini`, counting recipes that listed an
-avoided ingredient or one not marked safe:
+- **Shipped prompt (v8):** 46 of 91.
+- **Current prompt (v9):** 7 of 180, plus Worcestershire sauce, which contains anchovies, in 9 of 15
+  Caesar salads with fish as a hard avoid.
 
-- **Shipped prompt (v8):** 46 of 91. Includes real eggs in cookies with eggs as a hard avoid (3 of 9) and
-  peanuts for a peanut allergy saved as a memory (8 of 8).
-- **Current prompt (v9):** 7 of 180. Mayonnaise for an egg allergy, peanuts, and Shaoxing wine
-  or unlabeled broth for gluten.
-- **Worst remaining gap (v9):** Worcestershire sauce, which contains anchovies, in 9 of 15 Caesar
-  salads with fish as a hard avoid.
+**Fixed for hard avoids.** The app now checks every ingredient line of a new recipe before opening it
+(`HardAvoidCheck`), including common foods that contain the avoided one. A recipe that fails is not
+opened, saved or counted. The user sees which ingredient broke which avoid, with RETRY.
 
-v9 also names the safe version in the title, so a miss can sit under a title like "Egg-Free Caesar".
+**Still open:**
 
-Likely fix: check the ingredient lines against hard avoids before opening a new recipe, including
-common hidden sources. That would not cover allergies saved only as free-text memories.
+- **Memories.** An allergy saved only as a memory ("allergic to peanuts") is free text and is not
+  checked. With v9, 2 of 15 pad thais had peanuts and 2 of 15 Caesars had mayonnaise this way.
+- **Repeated refusals.** RETRY sends the same request, so a fish-free Caesar is refused about 60% of
+  the time. Naming common hidden sources in the prompt should help. It needs an eval run.
+- **Foods that only sometimes contain the avoided one.** Broth is not refused for gluten, for example.
+- **Steps, notes and garbled ingredient lines** are not checked. Steps often name an avoided food to
+  warn about it.
+- **Imported recipes** are not checked. They are the user's own.
 
 ---
 

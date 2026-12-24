@@ -672,7 +672,7 @@ final class AppStore: ObservableObject {
         // fixture that launches already-open never triggers — see docs/KnownIssues.md.
         let canvaslessFixtures: [DebugFixture.Kind] = [
             .explore, .memoryToast, .photoFailed, .attachPreparing, .attachFailed,
-            .chatRetry, .chatWall, .recipeFailed,
+            .chatRetry, .chatWall, .recipeFailed, .recipeAvoided,
         ]
         hasCanvas = !canvaslessFixtures.contains(fixture)
         canGenerateRecipe = fixture == .explore
@@ -728,9 +728,9 @@ final class AppStore: ObservableObject {
                     )
                 ),
             ]
-        case .recipeFailed:
+        case .recipeFailed, .recipeAvoided:
             // Runs the real send path against canned replies: the first stops after the
-            // title, and RETRY gets a complete recipe.
+            // title or lists an avoided ingredient, and RETRY gets a complete recipe.
             uiState = .chatOpen(
                 recipe: Recipe(id: UUID(), version: 1, title: "New Recipe"),
                 draftUserText: "",
@@ -739,7 +739,12 @@ final class AppStore: ObservableObject {
             chatTranscript = []
             // Offline like every fixture: the recipe RETRY makes must not be reported.
             backend = nil
-            debugStreamingClient = DebugCannedRecipeClient()
+            debugStreamingClient = DebugCannedRecipeClient(
+                firstReply: fixture == .recipeFailed
+                    ? DebugCannedRecipeClient.titleOnly : DebugCannedRecipeClient.avoidedIngredient
+            )
+            // In memory only, so the next launch is not left with this avoid.
+            if fixture == .recipeAvoided { userPreferences.hardAvoids = ["fish"] }
             sendUserMessage("Turkey chili for 6, one pot. Generate the recipe.")
         case .miseEnPlace:
             // Strip the section so the trigger shows, and clear the "don't show
@@ -2302,11 +2307,21 @@ final class AppStore: ObservableObject {
         var accumulatedText = ""
         var hasBegunRecipe = false
         var heldLines: [StreamedRecipeLine] = []
+        /// The first ingredient that broke a hard avoid. Set only while the canvas is closed.
+        var refused: (ingredient: String, avoid: String)? = nil
 
         func receive(_ rawLine: String) {
             // A line that does not parse is skipped, wherever it is, so one garbled line
             // cannot throw away the recipe that follows it.
-            for line in StreamedRecipeLine.parseAll(rawLine) {
+            for line in StreamedRecipeLine.parseAll(rawLine) where refused == nil {
+                if case .ingredient(_, let text) = line,
+                   let avoid = HardAvoidCheck.violation(in: text, hardAvoids: request.userPrefs.hardAvoids) {
+                    // Ingredients come before the first step, which is what opens the canvas:
+                    // none of 3,041 saved replies did otherwise. Should one ever arrive late,
+                    // it is still kept off the list.
+                    if !hasBegunRecipe { refused = (text, avoid) }
+                    continue
+                }
                 if hasBegunRecipe {
                     applyStreamedLine(line)
                     continue
@@ -2331,6 +2346,7 @@ final class AppStore: ObservableObject {
                     lineBuffer = String(lineBuffer[lineBuffer.index(after: newlineIdx)...])
                     receive(line)
                 }
+                if refused != nil { break }
             }
         } catch {
             if hasBegunRecipe { finalizeStreamedRecipe() }
@@ -2339,7 +2355,7 @@ final class AppStore: ObservableObject {
             // turn. A stream that already began writing a recipe mutated state, so
             // that turn is reported without a RETRY — re-sending it is the patch
             // contract's business, not a one-tap affordance.
-            appendCreationFailure((error as? LLMError) ?? .network,
+            appendCreationFailure(.classify((error as? LLMError) ?? .network),
                                   retryUserText: hasBegunRecipe ? nil : retryUserText)
             return
         }
@@ -2351,7 +2367,15 @@ final class AppStore: ObservableObject {
 
         guard llmGeneration == generation else { return }
 
-        if hasBegunRecipe {
+        if let refused {
+            appendCreationFailure(
+                ChatFailure(
+                    kind: .rephrase,
+                    message: "That recipe called for “\(refused.ingredient)”, but “\(refused.avoid)” is on your avoid list. I threw it out."
+                ),
+                retryUserText: retryUserText
+            )
+        } else if hasBegunRecipe {
             finalizeStreamedRecipe()
         } else if let reply = Self.chatOnlyReply(heldLines) {
             // The model talked instead of generating, usually to ask about an allergy.
@@ -2362,7 +2386,7 @@ final class AppStore: ObservableObject {
             llmDebugStatus = "succeeded"
         } else if !heldLines.isEmpty {
             // The model started a recipe but never gave an ingredient and a step.
-            appendCreationFailure(.decodeInvalidJSON, retryUserText: retryUserText)
+            appendCreationFailure(.classify(.decodeInvalidJSON), retryUserText: retryUserText)
         } else {
             // Exploration mode: model returned standard JSON rather than NDJSON
             handleExplorationResponse(accumulatedText, retryUserText: retryUserText)
@@ -2405,8 +2429,7 @@ final class AppStore: ObservableObject {
     }
 
     /// Reports a creation turn that produced nothing usable, with a RETRY that re-sends it.
-    private func appendCreationFailure(_ error: LLMError, retryUserText: String?) {
-        let failure = ChatFailure.classify(error)
+    private func appendCreationFailure(_ failure: ChatFailure, retryUserText: String?) {
         append(ChatMessage(
             role: .assistant,
             text: failure.message,
@@ -2423,7 +2446,7 @@ final class AppStore: ObservableObject {
         guard let data = text.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let msg = json["assistant_message"] as? String else {
-            appendCreationFailure(.decodeInvalidJSON, retryUserText: retryUserText)
+            appendCreationFailure(.classify(.decodeInvalidJSON), retryUserText: retryUserText)
             return
         }
         let sg = json["suggest_generate"] as? Bool

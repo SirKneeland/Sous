@@ -204,9 +204,12 @@ final class BadRecipeReplyTests: XCTestCase {
         )
     }
 
-    private func result(of text: String, dropsConnection: Bool = false) async -> (AppStore, Outcome) {
+    private func result(
+        of text: String, dropsConnection: Bool = false, hardAvoids: [String] = []
+    ) async -> (AppStore, Outcome) {
         CannedReply.start([.init(text: text, dropsConnection: dropsConnection)])
         let store = makeStore()
+        store.userPreferences.hardAvoids = hardAvoids
         store.sendUserMessage("Turkey chili for 6. Generate the recipe.")
         await waitForReply(store)
         return (store, outcome(store))
@@ -366,6 +369,44 @@ final class BadRecipeReplyTests: XCTestCase {
         XCTAssertEqual(seen.counted, 1)
         XCTAssertEqual(store.uiState.recipe.title, "Beef Bourguignon")
         XCTAssertEqual(store.uiState.recipe.steps.count, 2)
+    }
+
+    // MARK: Hard avoids
+
+    private static let caesar = """
+    {"type":"meta","title":"Fish-Free Caesar Salad","servings":4}
+    {"type":"chat","text":"All the Caesar punch, none of the fish."}
+    {"type":"ingredient","id":"ing-1","text":"2 large romaine hearts, chopped"}
+    {"type":"ingredient","id":"ing-2","text":"1 teaspoon Worcestershire sauce"}
+    {"type":"step","id":"step-1","parentId":null,"text":"Whisk the dressing"}
+    {"type":"step","id":"step-2","parentId":null,"text":"Toss and serve"}
+    """
+
+    func test_recipeListingAHardAvoid_isRefusedWithTheReason() async {
+        let (_, seen) = await result(of: Self.caesar, hardAvoids: ["cilantro", "fish"])
+        XCTAssertEqual(seen, Outcome(
+            lastMessage: "That recipe called for “1 teaspoon Worcestershire sauce”, "
+                + "but “fish” is on your avoid list. I threw it out.",
+            canRetry: true
+        ))
+    }
+
+    func test_sameRecipeWithoutThatAvoid_opens() async {
+        let (store, seen) = await result(of: Self.caesar, hardAvoids: ["cilantro"])
+        XCTAssertTrue(seen.opened)
+        XCTAssertEqual(seen.counted, 1)
+        XCTAssertEqual(store.uiState.recipe.title, "Fish-Free Caesar Salad")
+    }
+
+    func test_avoidedIngredientAfterTheFirstStep_neverReachesTheList() async {
+        let late = Self.caesar + "\n" + #"{"type":"ingredient","id":"ing-3","text":"2 anchovies"}"#
+        let (store, seen) = await result(
+            of: late.replacingOccurrences(of: "1 teaspoon Worcestershire sauce", with: "1 lemon"),
+            hardAvoids: ["fish"]
+        )
+        XCTAssertTrue(seen.opened)
+        XCTAssertEqual(store.uiState.recipe.ingredients.flatMap(\.items).map(\.text),
+                       ["2 large romaine hearts, chopped", "1 lemon"])
     }
 
     // MARK: RETRY

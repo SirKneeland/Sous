@@ -34,6 +34,7 @@ import SousCore
 ///   -sous-fixture chatWall                a failed chat turn that hit the recipe cap
 ///   -sous-fixture recipeFailed            the model stopping after the title, through the
 ///                                         real send path; RETRY then gets a full recipe
+///   -sous-fixture recipeAvoided           the same, for a recipe that lists a hard avoid
 ///   -sous-fixture-entitlement byok        entitlement to fake (default: subscriber)
 enum DebugFixture {
 
@@ -84,6 +85,8 @@ enum DebugFixture {
         /// which draws the bubble, this runs the real send and parse path, so it shows
         /// what the app does with that reply. The model only does it some of the time.
         case recipeFailed
+        /// The same path, with a complete recipe that lists an ingredient on the avoid list.
+        case recipeAvoided
     }
 
     /// A few saved memories, so the Memories screen has something in it. Normally these
@@ -238,14 +241,25 @@ enum DebugFixture {
     }
 }
 
-/// Canned replies for `-sous-fixture recipeFailed`, streamed in small pieces like the real
-/// thing. The first is copied from the 2026-12-23 quality baseline, where the model ran the
+/// Canned replies for `-sous-fixture recipeFailed` and `recipeAvoided`, streamed in small pieces like the real
+/// thing. `titleOnly` is copied from the 2026-12-23 quality baseline, where the model ran the
 /// chat and title together and stopped. Every reply after that is a complete recipe.
 final class DebugCannedRecipeClient: StreamingLLMClient {
+    private let firstReply: String
     private var callCount = 0
 
-    private static let titleOnly =
+    init(firstReply: String) { self.firstReply = firstReply }
+
+    static let titleOnly =
         #"{"type":"chat","text":"Here’s a solid weeknight one-pot ground turkey chili.","type":"meta","title":"One-Pot Ground Turkey Chili with Beans","servings":6}"#
+
+    static let avoidedIngredient = """
+    {"type":"meta","title":"Fish-Free Caesar Salad","servings":4}
+    {"type":"chat","text":"All the Caesar punch, none of the fish."}
+    {"type":"ingredient","id":"ing-1","text":"2 large romaine hearts, chopped"}
+    {"type":"ingredient","id":"ing-2","text":"1 teaspoon Worcestershire sauce"}
+    {"type":"step","id":"step-1","parentId":null,"text":"Whisk the dressing and toss"}
+    """
 
     private static let fullRecipe = """
     {"type":"meta","title":"One-Pot Ground Turkey Chili with Beans","servings":6}
@@ -264,7 +278,7 @@ final class DebugCannedRecipeClient: StreamingLLMClient {
 
     func stream(_ request: LLMClientRequest) -> AsyncThrowingStream<String, Error> {
         callCount += 1
-        let reply = callCount == 1 ? Self.titleOnly : Self.fullRecipe
+        let reply = callCount == 1 ? firstReply : Self.fullRecipe
         return AsyncThrowingStream { continuation in
             let task = Task {
                 var rest = Substring(reply)
